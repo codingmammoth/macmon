@@ -572,7 +572,7 @@ impl App {
   /// Screen layout for the current settings and metrics.
   fn layout(&self, area: Rect) -> LayoutPlan {
     let (procs, clusters) = (self.cfg.show_procs, self.clusters.items.len());
-    compute_layout(area, procs, clusters, !self.soc.vm)
+    compute_layout(area, procs, self.cfg.proc_rows, clusters, !self.soc.vm)
   }
 
   /// Layout of a frame for the window `area`, with the state that follows the window updated
@@ -1283,6 +1283,20 @@ mod tests {
     assert_eq!(app.proc_view.selected_pid(), Some(631));
     click(&mut app, 30, PROC_Y + 2);
     assert_eq!(app.proc_view.selected_pid(), None);
+  }
+
+  #[test]
+  fn a_row_cap_shows_the_top_processes_under_taller_graphs() {
+    let mut app = hundred_procs_app();
+    app.cfg.proc_rows = 5;
+    let buf = render_buffer(&mut app, 200, 50);
+
+    // 5 rows between the header and the bottom border; the metrics box takes the other 42
+    let plan = app.layout(buf.area);
+    assert_eq!(plan.top.map(|r| r.height), Some(42));
+    assert_eq!(plan.proc.map(|r| (r.y, r.height)), Some((42, 8)));
+    assert!(row(&buf, 44).contains(" proc0 ") && row(&buf, 48).contains(" proc4 "));
+    assert!(row(&buf, 49).starts_with('╰') && !screen_text(&buf).contains(" proc5 "));
   }
 
   #[test]
