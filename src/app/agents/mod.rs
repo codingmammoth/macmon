@@ -10,6 +10,7 @@ use std::mem;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
+pub(crate) mod claude;
 pub(crate) mod codex;
 
 /// One agent session.
@@ -86,6 +87,11 @@ impl Report {
   pub(crate) fn running(&self) -> usize {
     self.agents.iter().filter(|agent| agent.running).count()
   }
+}
+
+/// The readers of the tools whose home exists, Codex first.
+pub(crate) fn readers() -> (Option<codex::Codex>, Option<claude::Claude>) {
+  (codex::Codex::find(), claude::Claude::find())
 }
 
 /// `$var`, else `name` in the home directory.
@@ -233,7 +239,8 @@ pub(crate) fn duration(secs: i64) -> String {
 /// The `Agents` section of `macmon debug`: counts and totals, no session names or directories.
 pub(crate) fn print_debug() {
   let now = unix_secs(SystemTime::now());
-  let reports = [codex::Codex::find().map(|mut c| c.read(now))];
+  let (codex, claude) = readers();
+  let reports = [codex.map(|mut c| c.read(now)), claude.map(|mut c| c.read(now))];
   println!("\nAgents:");
   for report in reports.iter().flatten() {
     let idle = report.agents.len() - report.running();
@@ -257,7 +264,7 @@ pub(crate) fn print_debug() {
     }
   }
   if reports.iter().all(Option::is_none) {
-    println!("  no Codex home found");
+    println!("  no Codex or Claude Code home found");
   }
 }
 
