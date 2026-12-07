@@ -93,7 +93,7 @@ About 1,450 production lines in all, more than the ~200 per PR of `AGENTS.md`: t
 ## Checklist
 
 - [x] PR 1: `proc_rows` in the config and the layout; layout tests with and without a cap at 80x24 and in a large window; readme.
-- [ ] PR 2: Codex reader: running, idle and stale threads, subagents, names, tokens since midnight, limits and credits, a reset window, incremental reads and cut lines; tests on fixture files; `macmon debug` section.
+- [x] PR 2: Codex reader: running, idle and stale threads, subagents, names, tokens since midnight, limits and credits, a reset window, incremental reads and cut lines; tests on fixture files; `macmon debug` section.
 - [ ] PR 3: Claude reader: live sessions and pid reuse, `busy` / `idle` and any other status the files show (check one while a permission prompt is open), tokens once per message id, plan tier, subagent transcripts; tests on fixture files; debug lines.
 - [ ] PR 4: reader thread every 2 s while the panels are on; panels in the layout (side by side, stacked, hidden); text rows; `a` and `show_agents`; help and readme; render tests at 80x24, 120x40 and 200x60.
 - [ ] PR 5: tiles and 3-row digits; tokens dropped first; text view when they don't fit; tests.
