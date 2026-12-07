@@ -37,8 +37,10 @@ pub(super) fn paused() -> Span<'static> {
 }
 
 /// A working agent: green (ANSI 2).
+pub(super) const BUSY: Color = Color::Green;
+
 pub(super) fn busy<'a>(text: impl Into<Cow<'a, str>>) -> Span<'a> {
-  Span::styled(text, Color::Green)
+  Span::styled(text, BUSY)
 }
 
 /// A filter word that is ignored: red (ANSI 1).

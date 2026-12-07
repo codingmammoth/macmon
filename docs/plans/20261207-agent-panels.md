@@ -96,7 +96,7 @@ About 1,450 production lines in all, more than the ~200 per PR of `AGENTS.md`: t
 - [x] PR 2: Codex reader: running, idle and stale threads, subagents, names, tokens since midnight, limits and credits, a reset window, incremental reads and cut lines; tests on fixture files; `macmon debug` section.
 - [x] PR 3: Claude reader: live sessions and pid reuse, `busy` / `idle` and any other status the files show (check one while a permission prompt is open), tokens once per message id, plan tier, subagent transcripts; tests on fixture files; debug lines.
 - [x] PR 4: reader thread every 2 s while the panels are on; panels in the layout (side by side, stacked, hidden); text rows; `a` and `show_agents`; help and readme; render tests at 80x24, 120x40 and 200x60.
-- [ ] PR 5: tiles and 3-row digits; tokens dropped first; text view when they don't fit; tests.
+- [x] PR 5: tiles and 3-row digits; tokens dropped first; text view when they don't fit; tests.
 - [ ] PR 6: `macmon agents` (file, permissions, names left out, usage thread, `--once`), `--install` / `--uninstall`; the TUI reading the file without homes; `?` and `helper not running`; Claude's usage in the own user's TUI; tests; readme.
 - [ ] `make check`, `make test` and `make loc REF=origin/main` for each PR.
 - [ ] By hand on M-series / macOS 27.2: a Codex turn while it runs and after; a Codex subagent; a busy and an idle Claude session; the helper as a LaunchAgent after a login; the wall's TUI as another user over SSH, with the helper running and stopped; macmon's CPU use with the panels on and off.

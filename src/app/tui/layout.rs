@@ -18,8 +18,9 @@ const METRICS_MIN_HEIGHT: u16 = 8;
 const PROC_MIN_ROWS: u16 = 3;
 /// Rows of the process box besides the process rows: borders and the table header.
 const PROC_CHROME: u16 = 3;
-/// Narrowest agent panel beside another; in narrower windows they are stacked.
-const PANEL_MIN_WIDTH: u16 = 60;
+/// Narrowest agent panel beside another, room for its big digits; in narrower windows they are
+/// stacked.
+const PANEL_MIN_WIDTH: u16 = 40;
 /// Lowest agent panel: its borders and one line.
 const PANEL_MIN_HEIGHT: u16 = 3;
 
@@ -259,11 +260,16 @@ mod tests {
       (Some(Rect::new(0, 0, 200, 20)), Some(Rect::new(0, 29, 200, 21)))
     );
 
-    // 80x24: stacked, the list down to its fewest rows and the metrics box 2 rows lower; the
+    // 80x24: still side by side, as 40 columns hold the big digits, in fewer rows
+    let plan = compute_layout(Rect::new(0, 0, 80, 24), true, 0, &[7, 7], 2, true);
+    assert_eq!(plan.panels, [Rect::new(0, 10, 40, 7), Rect::new(40, 10, 40, 7)]);
+    assert_eq!(plan.proc, Some(Rect::new(0, 17, 80, 7)));
+
+    // 79x24: stacked, the list down to its fewest rows and the metrics box 2 rows lower; the
     // second panel gets what is left
-    let plan = compute_layout(Rect::new(0, 0, 80, 24), true, 0, &[7, 9], 2, true);
-    assert_eq!(plan.panels, [Rect::new(0, 8, 80, 7), Rect::new(0, 15, 80, 3)]);
-    assert_eq!(plan.proc, Some(Rect::new(0, 18, 80, 6)));
+    let plan = compute_layout(Rect::new(0, 0, 79, 24), true, 0, &[7, 9], 2, true);
+    assert_eq!(plan.panels, [Rect::new(0, 8, 79, 7), Rect::new(0, 15, 79, 3)]);
+    assert_eq!(plan.proc, Some(Rect::new(0, 18, 79, 6)));
 
     // no room: no panels, and the boxes as without them
     let small = Rect::new(0, 0, 100, 14);

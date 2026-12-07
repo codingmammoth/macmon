@@ -1358,9 +1358,9 @@ mod tests {
       "{title}"
     );
     assert!(title.contains("╭─ Claude · Max 5x ─"), "{title}");
-    assert!(
-      row(&buf, 21).contains("today 0 tokens · 0 out") && row(&buf, 22).contains("no agents")
-    );
+    let labels = row(&buf, 21);
+    assert!(labels.contains("agents running") && labels.contains("tokens today"), "{labels}");
+    assert!(row(&buf, 25).contains("0 out"));
     assert!(app.agents_shown.load(Ordering::Relaxed));
   }
 

@@ -1,15 +1,147 @@
 //! Agent panels (`a`): a box per tool, Codex and Claude Code, between the metric boxes and the
-//! process list: the plan limits, today's tokens and a row per agent.
+//! process list. With room, tiles in big digits, readable from afar: agents running, each plan
+//! limit with a gauge, today's tokens. Without, lines of text: the limits, the tokens and a row
+//! per agent.
 
 use ratatui::Frame;
+use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
-use ratatui::style::Style;
+use ratatui::style::{Color, Style};
 use ratatui::text::{Line, Span};
+use ratatui::widgets::Widget;
 
-use super::boxes::{Titles, cells, draw_box};
+use super::boxes::{Titles, draw_box};
 use super::proc_view::{cut_end, cut_start};
-use super::theme::{busy, dim, gradient, heading, text};
+use super::theme::{self, busy, dim, gradient, heading, text};
+use super::widgets::Gauge;
 use crate::agents::{Agent, Report, clock, count, duration};
+
+/// Rows of the big view inside the borders: a label, three rows of digits and a gauge.
+const BIG_ROWS: u16 = 5;
+
+/// Glyphs of 3x5 pixels, a byte per pixel row with the left pixel in bit 2, drawn in half
+/// blocks: 3 cells wide and 3 rows tall.
+#[rustfmt::skip]
+const GLYPHS: &[(char, [u8; 5])] = &[
+  ('0', [7, 5, 5, 5, 7]), ('1', [2, 6, 2, 2, 7]), ('2', [7, 1, 7, 4, 7]), ('3', [7, 1, 3, 1, 7]),
+  ('4', [5, 5, 7, 1, 1]), ('5', [7, 4, 7, 1, 7]), ('6', [7, 4, 7, 5, 7]), ('7', [7, 1, 1, 1, 1]),
+  ('8', [7, 5, 7, 5, 7]), ('9', [7, 5, 7, 1, 7]), ('%', [5, 1, 2, 4, 5]), ('/', [1, 1, 2, 4, 4]),
+  ('-', [0, 0, 7, 0, 0]), ('.', [0, 0, 0, 0, 2]), ('k', [4, 5, 6, 5, 5]), ('M', [5, 7, 5, 5, 5]),
+  ('B', [6, 5, 6, 5, 6]),
+];
+
+/// `text` in big digits: three rows of half blocks, a blank cell between the glyphs.
+fn big(text: &str) -> [String; 3] {
+  let mut rows: [String; 3] = Default::default();
+  for (i, c) in text.chars().enumerate() {
+    let glyph = GLYPHS.iter().find(|(g, _)| *g == c).map_or([0; 5], |&(_, pixels)| pixels);
+    for (r, row) in rows.iter_mut().enumerate() {
+      if i > 0 {
+        row.push(' ');
+      }
+      let (top, bottom) = (glyph[r * 2], glyph.get(r * 2 + 1).copied().unwrap_or(0));
+      for bit in [4, 2, 1] {
+        row.push(match (top & bit != 0, bottom & bit != 0) {
+          (true, true) => '█',
+          (true, false) => '▀',
+          (false, true) => '▄',
+          (false, false) => ' ',
+        });
+      }
+    }
+  }
+  rows
+}
+
+/// Cells of `text` in big digits.
+fn big_width(text: &str) -> usize {
+  (text.chars().count() * 4).saturating_sub(1)
+}
+
+/// `n` in at most three digits and a unit: `227M`, `9.8k`.
+fn short(n: u64) -> String {
+  let units = [(1e9, "B"), (1e6, "M"), (1e3, "k"), (1.0, "")];
+  let (scale, unit) = units.into_iter().find(|&(scale, _)| n as f64 >= scale).unwrap_or(units[3]);
+  let value = n as f64 / scale;
+  if value < 9.95 && !unit.is_empty() {
+    format!("{value:.1}{unit}")
+  } else {
+    format!("{value:.0}{unit}")
+  }
+}
+
+/// A tile of the big view: a label over a value in big digits over a gauge or a line.
+struct Tile {
+  label: String,
+  value: String,
+  color: Color,
+  under: Under,
+}
+
+enum Under {
+  Gauge(f64),
+  /// A dot per agent, the running ones first.
+  Agents(usize, usize),
+  Text(String),
+}
+
+/// The tiles of `report`: agents, a tile per limit, tokens.
+fn tiles(report: &Report, now: i64) -> Vec<Tile> {
+  let (running, all) = (report.running(), report.agents.len());
+  let color = if running > 0 { theme::BUSY } else { theme::TEXT };
+  let (value, under) = (format!("{running}/{all}"), Under::Agents(running, all));
+  let mut tiles = vec![Tile { label: "agents running".into(), value, color, under }];
+  for limit in &report.limits {
+    let used = f64::from(limit.used_at(now)) / 100.0;
+    let label = format!("{} · {}", limit.label(), clock(limit.resets_at, now));
+    let value = format!("{:.0}%", used * 100.0);
+    tiles.push(Tile { label, value, color: gradient(used), under: Under::Gauge(used) });
+  }
+  let out = Under::Text(format!("{} out", count(report.tokens.output)));
+  let value = short(report.tokens.total);
+  tiles.push(Tile { label: "tokens today".into(), value, color: theme::TEXT, under: out });
+  tiles
+}
+
+/// Draws `tiles` side by side in `area`, each with a blank cell on both sides.
+fn render_tiles(buf: &mut Buffer, area: Rect, tiles: &[Tile]) {
+  let count = tiles.len().max(1) as u32;
+  for (i, tile) in tiles.iter().enumerate() {
+    let edge = |i: u32| area.x + (u32::from(area.width) * i / count) as u16;
+    let (x, right) = (edge(i as u32) + 1, edge(i as u32 + 1).saturating_sub(1));
+    let width = right.saturating_sub(x);
+    buf.set_stringn(
+      x,
+      area.y,
+      cut_end(&tile.label, width.into()),
+      width.into(),
+      Style::new().fg(theme::DIM),
+    );
+    for (row, line) in (area.y + 1..).zip(big(&tile.value)) {
+      buf.set_stringn(x, row, line, width.into(), Style::new().fg(tile.color));
+    }
+    let under = Rect { x, y: area.y + 4, width, height: 1 };
+    match &tile.under {
+      Under::Gauge(ratio) => {
+        buf.set_stringn(
+          x,
+          under.y,
+          "░".repeat(width.into()),
+          width.into(),
+          Style::new().fg(theme::DIM),
+        );
+        Gauge::new(*ratio, None).render(under, buf);
+      }
+      Under::Agents(running, all) => {
+        let dots = (0..*all).map(|i| if i < *running { busy("● ") } else { dim("○ ") });
+        buf.set_line(x, under.y, &Line::from(dots.collect::<Vec<_>>()), width);
+      }
+      Under::Text(line) => {
+        buf.set_stringn(x, under.y, line, width.into(), Style::new().fg(theme::DIM));
+      }
+    }
+  }
+}
 
 /// Most agent rows in a panel; with more agents, the last row counts the rest.
 const MAX_ROWS: usize = 6;
@@ -18,10 +150,16 @@ const GAUGE_CELLS: usize = 10;
 /// Snapshots of the limits older than this show their age.
 const FRESH_SECS: i64 = 60;
 
-/// Rows of the panel of `report`, borders included.
-pub(super) fn height(report: &Report) -> u16 {
+/// Rows of the panel of `report`, borders included: the big view.
+pub(super) fn height(_report: &Report) -> u16 {
+  BIG_ROWS + 2
+}
+
+/// Rows of the text view of `report`, borders included.
+#[cfg(test)]
+fn text_height(report: &Report) -> u16 {
   let summary = 1 + usize::from(!report.limits.is_empty());
-  cells(summary + report.agents.len().clamp(1, MAX_ROWS) + 2)
+  super::boxes::cells(summary + report.agents.len().clamp(1, MAX_ROWS) + 2)
 }
 
 pub(super) fn render(f: &mut Frame, area: Rect, report: &Report, now: i64) {
@@ -36,6 +174,20 @@ pub(super) fn render(f: &mut Frame, area: Rect, report: &Report, now: i64) {
     counts.extend([dim(" · "), text(report.subagents.to_string()), dim(" subagents")]);
   }
   let inner = draw_box(f, area, Titles::new(title).right(counts));
+
+  // the tokens go first when the digits don't fit
+  let mut tiles = tiles(report, now);
+  let fits = |tiles: &[Tile]| {
+    let width = usize::from(inner.width) / tiles.len() - 2;
+    tiles.iter().all(|tile| big_width(&tile.value) <= width && width >= 10)
+  };
+  if !fits(&tiles) {
+    tiles.pop();
+  }
+  if inner.height >= BIG_ROWS && fits(&tiles) {
+    render_tiles(f.buffer_mut(), inner, &tiles);
+    return;
+  }
 
   // a blank cell on both sides, as in the process list
   let row = Rect { x: inner.x + 1, width: inner.width.saturating_sub(2), height: 1, ..inner };
@@ -115,7 +267,7 @@ fn agent_row(agent: &Agent, now: i64, width: usize) -> Line<'static> {
 
 #[cfg(test)]
 mod tests {
-  use super::{height, lines};
+  use super::{big, lines, short, text_height as height};
   use crate::agents::{Agent, Limit, Report, Tokens};
 
   fn agent(name: &str, running: bool, since: i64) -> Agent {
@@ -159,5 +311,14 @@ mod tests {
     // none: one row says so
     report.agents.clear();
     assert_eq!(text(&report, 80)[1], "no agents");
+  }
+
+  #[test]
+  fn big_digits_are_three_rows_of_half_blocks() {
+    assert_eq!(
+      [short(999), short(9_840), short(11_586_798), short(227e6 as u64)],
+      ["999", "9.8k", "12M", "227M"]
+    );
+    assert_eq!(big("1/3"), ["▄█    █ ▀▀█", " █  ▄▀   ▀█", "▀▀▀ ▀   ▀▀▀"].map(String::from));
   }
 }
