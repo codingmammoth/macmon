@@ -105,7 +105,7 @@ About 1,450 production lines in all, more than the ~200 per PR of `AGENTS.md`: t
 
 ## Result
 
-Six stacked PRs, #2 to #7, of 45, 500, 140, 242, 150 and 405 production lines: about 1,480. The panels sit side by side from 40 columns each instead of 60, enough for the big digits: stacked in a 100-column terminal, Claude's panel had no rows left.
+Six stacked PRs, #2 to #7, of 24, 479, 146, 242, 150 and 405 production lines: about 1,450. The panels sit side by side from 40 columns each instead of 60, enough for the big digits: stacked in a 100-column terminal, Claude's panel had no rows left.
 
 By hand on M-series / macOS 27.2: the panels with this Mac's Codex and Claude Code agents, in the big and the text view; `macmon agents --install` as a LaunchAgent (the file every 2 s, Claude's usage every 5 minutes, an empty log, about 0% CPU); a TUI without agent homes showing the file; `?` and `helper not running` once the helper stopped, and back when it ran again. Not by hand: the wall's TUI as another user over SSH, a Codex subagent, a Claude session at a permission prompt, and macmon's CPU use with the panels on and off.
 
