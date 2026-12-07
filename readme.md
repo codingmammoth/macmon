@@ -93,7 +93,21 @@ Press `/` to filter the process list: commas separate alternatives, spaces combi
 
 Press `Space` to pause the process list: rows keep their order while values update, new processes wait until you resume, and the files list of `i` stops updating. Press `f` to turn the filter off and on without losing its text.
 
-Press `a` to show a panel for Codex and one for Claude Code between the boxes, for each tool whose home exists (`$CODEX_HOME` or `~/.codex`, `$CLAUDE_CONFIG_DIR` or `~/.claude`): the plan limits Codex reported with its last turn, today's tokens and the agents. With room they show big digits that read from across a room: agents running of all, each limit with its reset, and today's tokens; else a line per limit and a row per agent, running (`●`) or idle (`○`). macmon only reads the tools' files: it makes no network request and never writes there.
+Press `a` to show a panel for Codex and one for Claude Code between the boxes, for each tool whose home exists (`$CODEX_HOME` or `~/.codex`, `$CLAUDE_CONFIG_DIR` or `~/.claude`): the plan limits, today's tokens and the agents. With room they show big digits that read from across a room: agents running of all, each limit with its reset, and today's tokens; else a line per limit and a row per agent, running (`●`) or idle (`○`). macmon only reads the tools' files and never writes there.
+
+Codex's limits are those it reported with its last turn. Claude Code asks Anthropic for its limits, so `macmon agents` (below) checks them every 5 minutes with Claude Code's own `claude -p /usage`, which needs the terminal Claude Code signed in (`claude auth login`; the desktop app keeps its own login). Until then, or when the check is older than 15 minutes, Claude's 5h and week show `?`.
+
+#### Agents of another user
+
+A screen that shows `macmon` all day may log in as another macOS user, who can't read your agents' files. `macmon agents` runs as you and every 2 seconds writes what the panels show to `/Users/Shared/macmon/agents.json`, which every user can read: counts, tokens, plans and limits, no session names or directories. A `macmon` whose user has no Codex or Claude Code home shows that file, with `?` and `helper not running` once it is a minute old.
+
+```sh
+macmon agents              # run in the foreground
+macmon agents --install    # start at login and keep running, no sudo
+macmon agents --uninstall  # stop and remove
+```
+
+`--install` creates a LaunchAgent at `~/Library/LaunchAgents/com.macmon.agents.plist`, which logs to `~/Library/Logs/macmon-agents.log`.
 
 ### JSON output
 

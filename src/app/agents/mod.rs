@@ -10,11 +10,16 @@ use std::mem;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use serde::{Deserialize, Deserializer, Serialize};
+
 pub(crate) mod claude;
 pub(crate) mod codex;
+pub(crate) mod share;
+pub(crate) mod usage;
 
 /// One agent session.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 pub(crate) struct Agent {
   pub(crate) name: String,
   pub(crate) cwd: String,
@@ -24,7 +29,8 @@ pub(crate) struct Agent {
 }
 
 /// A plan limit: the share of a window used and when the window starts again.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 pub(crate) struct Limit {
   pub(crate) window_min: u32,
   pub(crate) used_pct: f32,
@@ -49,7 +55,8 @@ impl Limit {
 }
 
 /// Tokens of today: every token of every request, cached input included, and the output.
-#[derive(Debug, Clone, Copy, Default, PartialEq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 pub(crate) struct Tokens {
   pub(crate) total: u64,
   pub(crate) output: u64,
@@ -62,10 +69,13 @@ impl Tokens {
   }
 }
 
-/// What one tool's panel shows.
-#[derive(Debug, Clone, Default, PartialEq)]
+/// What one tool's panel shows. The shared file of `macmon agents` holds these.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 pub(crate) struct Report {
-  pub(crate) tool: &'static str,
+  #[serde(deserialize_with = "tool_name")]
+  pub(crate) tool: ToolName,
+  #[serde(skip)]
   pub(crate) home: PathBuf,
   pub(crate) plan: Option<String>,
   /// Running agents first, then idle ones, the latest change first.
@@ -77,6 +87,18 @@ pub(crate) struct Report {
   /// Unix seconds of the event the limits come from.
   pub(crate) limits_at: Option<i64>,
   pub(crate) credits: Option<f64>,
+  /// From a shared file the helper stopped writing: the numbers are unknown.
+  #[serde(skip)]
+  pub(crate) stale: bool,
+}
+
+/// A name behind an alias, which serde doesn't take as borrowed from the file it reads.
+pub(crate) type ToolName = &'static str;
+
+/// `Codex` or `Claude`, the tools there are readers for; `?` for another.
+fn tool_name<'de, D: Deserializer<'de>>(de: D) -> Result<ToolName, D::Error> {
+  let name = String::deserialize(de)?;
+  Ok(["Codex", "Claude"].into_iter().find(|tool| *tool == name).unwrap_or("?"))
 }
 
 impl Report {
@@ -276,6 +298,11 @@ pub(crate) fn print_debug() {
   }
   if reports.iter().all(Option::is_none) {
     println!("  no Codex or Claude Code home found");
+  }
+  let shared = std::fs::metadata(share::SHARED_FILE).and_then(|meta| meta.modified());
+  match shared {
+    Ok(at) => println!("  {} written {} ago", share::SHARED_FILE, duration(now - unix_secs(at))),
+    Err(_) => println!("  no {}: `macmon agents` doesn't run", share::SHARED_FILE),
   }
 }
 

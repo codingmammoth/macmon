@@ -9,9 +9,9 @@ use std::time::SystemTime;
 use serde_json::Value;
 
 use super::{
-  Agent, Report, Tail, Tokens, day_start, has, home_dir, last_part, title_case, unix_secs,
+  Agent, Report, Tail, Tokens, day_start, has, home_dir, last_part, share, title_case, unix_secs,
 };
-use crate::procs::bsd_info;
+use crate::procs::{bsd_info, c_chars_to_string};
 
 #[derive(Debug, Default)]
 pub(crate) struct Claude {
@@ -25,6 +25,8 @@ pub(crate) struct Claude {
   day: String,
   /// The plan and the time `.claude.json` had when it was read.
   plan: (Option<SystemTime>, Option<String>),
+  /// The file of `macmon agents`, with the plan usage.
+  shared: PathBuf,
 }
 
 impl Claude {
@@ -35,11 +37,11 @@ impl Claude {
       Some(_) => home.join(".claude.json"),
       None => home.with_file_name(".claude.json"),
     };
-    Some(Self { home, state, ..Self::default() })
+    Some(Self { home, state, shared: share::SHARED_FILE.into(), ..Self::default() })
   }
 
   pub(crate) fn read(&mut self, now: i64) -> Report {
-    let Self { home, state, transcripts, seen, tokens, day, plan } = self;
+    let Self { home, state, transcripts, seen, tokens, day, plan, shared } = self;
     let (midnight, today) = day_start(now);
     if *day != today {
       (*day, *tokens) = (today, Tokens::default());
@@ -63,6 +65,9 @@ impl Claude {
     let agents = sessions(&home.join("sessions"));
     let mut report = Report { tool: "Claude", home: home.clone(), agents, ..Report::default() };
     (report.plan, report.tokens) = (plan.1.clone(), *tokens);
+    if let Some((limits, at)) = share::claude_limits(shared, now) {
+      (report.limits, report.limits_at) = (limits, Some(at));
+    }
     report.sort_agents();
     report
   }
@@ -104,7 +109,8 @@ fn transcript_paths(projects: &Path) -> Vec<PathBuf> {
 }
 
 /// The sessions of running Claude Code processes. A file whose process is gone, or whose pid
-/// now belongs to a process started after the session, is left out.
+/// now belongs to a process started after the session, is left out, and so is the `claude -p
+/// /usage` that `macmon agents` runs.
 fn sessions(dir: &Path) -> Vec<Agent> {
   let session = |path: PathBuf| -> Option<Agent> {
     if path.extension()? != "json" {
@@ -113,7 +119,8 @@ fn sessions(dir: &Path) -> Vec<Agent> {
     let session: Value = serde_json::from_slice(&fs::read(&path).ok()?).ok()?;
     let started = session["startedAt"].as_i64()? / 1000;
     let process = bsd_info(i32::try_from(session["pid"].as_i64()?).ok()?)?;
-    if process.pbi_start_tvsec as i64 > started + 1 {
+    let parent = bsd_info(process.pbi_ppid as i32).map(|info| c_chars_to_string(&info.pbi_comm));
+    if process.pbi_start_tvsec as i64 > started + 1 || parent.as_deref() == Some("macmon") {
       return None;
     }
     let cwd = session["cwd"].as_str().unwrap_or_default().to_string();

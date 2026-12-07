@@ -123,6 +123,32 @@ enum Commands {
   /// Print debug information
   Debug,
 
+  /// Share your Codex and Claude Code agents with the agent panels (`a`) of other users, such as
+  /// a wall screen's: every 2 seconds, writes their counts, tokens and plan usage, without names
+  /// or directories, to a file any user can read. Claude's usage comes from `claude -p /usage`,
+  /// every 5 minutes
+  Agents {
+    /// The file to write. The panels read the default one
+    #[arg(long, default_value = agents::share::SHARED_FILE)]
+    out: std::path::PathBuf,
+
+    /// Write once and exit
+    #[arg(long)]
+    once: bool,
+
+    /// The Claude Code command
+    #[arg(long, default_value = "claude")]
+    claude: String,
+
+    /// Install as a LaunchAgent that starts at login, no sudo
+    #[arg(long, conflicts_with_all = ["once", "uninstall"])]
+    install: bool,
+
+    /// Uninstall the LaunchAgent
+    #[arg(long)]
+    uninstall: bool,
+  },
+
   /// Find CLPC power counters with CPU/GPU/ANE loads
   FindClpc {
     /// Verify against Apple powermetrics (sudo for powermetrics only)
@@ -383,6 +409,15 @@ fn main() -> Result<(), Box<dyn Error>> {
     Some(Commands::Debug) => {
       print_debug()?;
       agents::print_debug();
+    }
+    Some(Commands::Agents { out, once, claude, install, uninstall }) => {
+      if *install {
+        agents::share::install(claude, out)?;
+      } else if *uninstall {
+        agents::share::uninstall()?;
+      } else {
+        agents::share::run(claude, out, *once)?;
+      }
     }
     Some(Commands::FindClpc { powermetrics }) => find_clpc::run(*powermetrics)?,
     Some(Commands::Stress { mode, workers, duration, pulse }) => {
