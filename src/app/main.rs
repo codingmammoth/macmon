@@ -9,6 +9,7 @@ use std::time::{Duration, Instant};
 use clap::parser::ValueSource;
 use clap::{CommandFactory, Parser, Subcommand, ValueEnum};
 
+mod agents;
 mod config;
 mod fds;
 mod find_clpc;
@@ -379,7 +380,10 @@ fn main() -> Result<(), Box<dyn Error>> {
         }
       }
     }
-    Some(Commands::Debug) => print_debug()?,
+    Some(Commands::Debug) => {
+      print_debug()?;
+      agents::print_debug();
+    }
     Some(Commands::FindClpc { powermetrics }) => find_clpc::run(*powermetrics)?,
     Some(Commands::Stress { mode, workers, duration, pulse }) => {
       run_stress(*mode, *workers, *duration, *pulse)?;

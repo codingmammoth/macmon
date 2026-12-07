@@ -266,7 +266,7 @@ fn basename(path: &str) -> Option<&str> {
   path.rsplit('/').next().filter(|name| !name.is_empty())
 }
 
-fn list_pids(pids: &mut Vec<i32>) {
+pub(crate) fn list_pids(pids: &mut Vec<i32>) {
   pids.clear();
   // With a NULL buffer it returns the number of pids; reserve extra for processes spawned between
   // the two calls.
