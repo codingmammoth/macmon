@@ -1,5 +1,5 @@
 //! Screen layout: the metric boxes of the original macmon in the top part of the screen and the
-//! process list in the rest.
+//! process list in the rest, or in fewer rows with a cap on them.
 //!
 //! The metrics box holds two rows of boxes: one per CPU cluster, then GPU and RAM on top, CPU /
 //! GPU / ANE / total power below. The boxes of a row split its width evenly, the rows split the
@@ -63,6 +63,17 @@ fn metrics_height(height: u16) -> u16 {
   share.max(METRICS_MIN_HEIGHT).min(height)
 }
 
+/// Height of the process box on a screen `height` rows tall: what the metrics box leaves, or
+/// less with a cap of `rows` process rows. `0` is no cap; a cap under `PROC_MIN_ROWS` gets that
+/// many rows.
+fn proc_height(height: u16, rows: u16) -> u16 {
+  let rest = height - metrics_height(height);
+  match rows {
+    0 => rest,
+    rows => rest.min(rows.max(PROC_MIN_ROWS).saturating_add(PROC_CHROME)),
+  }
+}
+
 /// `count` (at least one) boxes side by side splitting the width of `row` evenly; the odd cells
 /// are spread between them. Boxes without cells are left out.
 fn split_row(row: Rect, count: usize) -> impl Iterator<Item = Rect> {
@@ -84,9 +95,16 @@ pub(super) fn procs_fit(area: Rect) -> bool {
 ///
 /// With the process list on (`procs`), the metrics box takes `METRICS_HEIGHT_PCT` of the height
 /// and the process box the rest; left with fewer than `PROC_MIN_ROWS` process rows, the process
-/// list is auto-hidden. Without it, the metrics box takes the whole screen. Without `power`, the
-/// top row of boxes takes the whole metrics box.
-pub(super) fn compute_layout(area: Rect, procs: bool, clusters: usize, power: bool) -> LayoutPlan {
+/// list is auto-hidden. With a cap of `proc_rows` process rows (`0`: none), the process box is at
+/// most that tall and the metrics box takes the rest. Without the list, the metrics box takes the
+/// whole screen. Without `power`, the top row of boxes takes the whole metrics box.
+pub(super) fn compute_layout(
+  area: Rect,
+  procs: bool,
+  proc_rows: u16,
+  clusters: usize,
+  power: bool,
+) -> LayoutPlan {
   let mut plan = LayoutPlan::default();
   if area.is_empty() {
     return plan;
@@ -94,8 +112,9 @@ pub(super) fn compute_layout(area: Rect, procs: bool, clusters: usize, power: bo
 
   let mut top = area;
   if procs && procs_fit(area) {
-    top.height = metrics_height(area.height);
-    plan.proc = Some(Rect { y: top.bottom(), height: area.height - top.height, ..area });
+    let height = proc_height(area.height, proc_rows);
+    top.height = area.height - height;
+    plan.proc = Some(Rect { y: top.bottom(), height, ..area });
   }
   plan.top = Some(top);
 
@@ -127,7 +146,7 @@ mod tests {
     // (width, height, metrics box height): 40 % of the height, rounded, but at least two rows of
     // boxes with a graph row each
     for (width, height, top) in [(200, 50, 20), (110, 32, 13), (80, 24, 10), (100, 15, 8)] {
-      let plan = compute_layout(Rect::new(0, 0, width, height), true, 2, true);
+      let plan = compute_layout(Rect::new(0, 0, width, height), true, 0, 2, true);
       let ctx = format!("{width}x{height}");
       assert_eq!(plan.top, Some(Rect::new(0, 0, width, top)), "{ctx}");
       assert_eq!(plan.proc, Some(Rect::new(0, top, width, height - top)), "{ctx}");
@@ -137,16 +156,35 @@ mod tests {
   #[test]
   fn hidden_or_auto_hidden_list_gives_metrics_the_full_height() {
     let area = Rect::new(0, 0, 120, 40);
-    let plan = compute_layout(area, false, 2, true);
+    let plan = compute_layout(area, false, 0, 2, true);
     assert_eq!((plan.top, plan.proc), (Some(area), None));
     // 38 rows inside: 19 for each row of boxes
     assert!(plan.boxes.iter().all(|(_, r)| r.height == 19), "{plan:?}");
 
     // 100x13: an 8 rows metrics box would leave 5 rows, one short of the smallest process box
     let small = Rect::new(0, 0, 100, 13);
-    let plan = compute_layout(small, true, 2, true);
+    let plan = compute_layout(small, true, 0, 2, true);
     assert_eq!((plan.top, plan.proc), (Some(small), None));
     assert!(!procs_fit(small) && procs_fit(Rect { height: 14, ..small }));
+  }
+
+  #[test]
+  fn a_row_cap_gives_the_metrics_box_the_rest() {
+    // 200x50: 30 rows for the process box without a cap, 5 process rows and the chrome with one
+    let area = Rect::new(0, 0, 200, 50);
+    let plan = compute_layout(area, true, 5, 2, true);
+    assert_eq!(plan.top, Some(Rect::new(0, 0, 200, 42)));
+    assert_eq!(plan.proc, Some(Rect::new(0, 42, 200, 5 + PROC_CHROME)));
+    // the metric boxes grow with it: 40 rows inside, 20 for each row of boxes
+    assert!(plan.boxes.iter().all(|(_, r)| r.height == 20), "{plan:?}");
+
+    // a cap above the room changes nothing; one under the fewest rows gets that many
+    assert_eq!(compute_layout(area, true, 100, 2, true), compute_layout(area, true, 0, 2, true));
+    let one = compute_layout(area, true, 1, 2, true);
+    assert_eq!(one.proc.map(|r| r.height), Some(PROC_MIN_ROWS + PROC_CHROME));
+
+    // a window too small for the list keeps it hidden with a cap too
+    assert_eq!(compute_layout(Rect::new(0, 0, 100, 13), true, 5, 2, true).proc, None);
   }
 
   #[test]
@@ -154,7 +192,7 @@ mod tests {
     use super::Metric::*;
     // 200x50 with the process list: a 20 rows metrics box, 18 rows inside
     let area = Rect::new(0, 0, 200, 50);
-    let with = compute_layout(area, true, 1, true);
+    let with = compute_layout(area, true, 0, 1, true);
     let rows =
       |plan: &LayoutPlan| plan.boxes.iter().map(|(m, r)| (*m, r.y, r.height)).collect::<Vec<_>>();
     assert_eq!(
@@ -171,7 +209,7 @@ mod tests {
     );
 
     // the same metrics and process boxes, one row of boxes
-    let without = compute_layout(area, true, 1, false);
+    let without = compute_layout(area, true, 0, 1, false);
     assert_eq!((without.top, without.proc), (with.top, with.proc));
     assert_eq!(rows(&without), [(Cluster(0), 1, 18), (Gpu, 1, 18), (Ram, 1, 18)]);
     let widths = |plan: &LayoutPlan| {
@@ -184,15 +222,17 @@ mod tests {
   fn boxes_stay_inside_and_never_overlap() {
     let widths = [1, 2, 3, 5, 10, 69, 80, 110, 200, 400];
     let heights = [1, 2, 3, 5, 8, 13, 14, 24, 50, 120];
+    let caps = [0, 1, 5, u16::MAX];
     for (width, height) in widths.into_iter().flat_map(|w| heights.map(|h| (w, h))) {
       let area = Rect::new(3, 2, width, height);
       let cases = [(0, true, true), (2, false, true), (2, true, true), (3, true, true)];
-      for (clusters, procs, power) in cases.into_iter().chain([(1, true, false), (2, false, false)])
-      {
-        let plan = compute_layout(area, procs, clusters, power);
-        let ctx = format!("{area:?} clusters={clusters} procs={procs} power={power}");
+      let cases = cases.into_iter().chain([(1, true, false), (2, false, false)]);
+      for ((clusters, procs, power), rows) in cases.flat_map(|c| caps.map(|rows| (c, rows))) {
+        let plan = compute_layout(area, procs, rows, clusters, power);
+        let ctx = format!("{area:?} clusters={clusters} procs={procs} rows={rows} power={power}");
 
-        // the metrics box on top, the process box right under it to the bottom
+        // the metrics box on top, the process box right under it to the bottom, with no more
+        // rows than the cap
         let top = plan.top.expect("metrics box");
         assert_eq!(plan.proc.is_some(), procs && procs_fit(area), "{ctx}");
         match plan.proc {
@@ -200,6 +240,7 @@ mod tests {
             let rest = Rect { y: top.bottom(), height: area.bottom() - top.bottom(), ..area };
             assert_eq!(proc, rest, "{ctx}");
             assert!(proc.height >= PROC_MIN_ROWS + PROC_CHROME, "{ctx}");
+            assert!(rows == 0 || proc.height - PROC_CHROME <= rows.max(PROC_MIN_ROWS), "{ctx}");
           }
           None => assert_eq!(top, area, "{ctx}: metrics take the full height"),
         }

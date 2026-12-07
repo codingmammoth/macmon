@@ -79,6 +79,11 @@ pub struct Config {
   #[serde_inline_default(true)]
   pub proc_sort_desc: bool,
 
+  /// Most process rows on screen, set in the file only: the metric boxes take the rest of the
+  /// height. `0` lets the list fill the screen.
+  #[serde_inline_default(0)]
+  pub proc_rows: u16,
+
   /// Interval from `-i` for this run only: used instead of the saved one, never saved. `-` / `+`
   /// replace both.
   #[serde(skip)]
@@ -300,6 +305,7 @@ mod tests {
     assert_eq!(cfg.view_type, ViewType::Gauge);
     assert_eq!((cfg.interval, cfg.ratio_mode), (500, RatioMode::Active));
     assert_eq!((cfg.show_procs, cfg.proc_sort, cfg.proc_sort_desc), (true, ProcSort::Cpu, true));
+    assert_eq!(cfg.proc_rows, 0);
 
     // the graph keeps its released name both ways, so released versions read our configs too
     assert_eq!(parse(r#"{"view_type": "Sparkline"}"#).view_type, ViewType::Graph);
@@ -319,12 +325,14 @@ mod tests {
         "ratio_mode": 3,
         "show_procs": "no",
         "proc_sort": "Bogus",
-        "proc_sort_desc": false
+        "proc_sort_desc": false,
+        "proc_rows": -5
       }"#,
     );
     assert_eq!((cfg.view_type, cfg.ratio_mode), (ViewType::Graph, RatioMode::Scaled));
-    assert_eq!((cfg.show_procs, cfg.proc_sort), (true, ProcSort::Cpu));
+    assert_eq!((cfg.show_procs, cfg.proc_sort, cfg.proc_rows), (true, ProcSort::Cpu, 0));
     assert_eq!((cfg.interval, cfg.proc_sort_desc), (500, false));
+    assert_eq!(parse(r#"{"proc_rows": 5}"#).proc_rows, 5);
 
     // anything but a JSON object gives the defaults
     assert_eq!(parse("not json").interval, 1000);
@@ -366,6 +374,16 @@ mod tests {
     cfg.set_proc_sort(ProcSort::Time, true);
     assert_eq!(file.saved()["proc_sort"], "Time");
     assert_eq!(Config::load_from(Some(file.path())).proc_sort, ProcSort::Time);
+  }
+
+  #[test]
+  fn process_rows_of_the_file_survive_key_presses() {
+    let file = TempConfig::new("process_rows_of_the_file_survive_key_presses");
+    std::fs::create_dir_all(file.path().parent().unwrap()).unwrap();
+    std::fs::write(file.path(), r#"{"proc_rows": 5}"#).unwrap();
+    let mut cfg = Config::load_from(Some(file.path()));
+    cfg.toggle_view_type();
+    assert_eq!((file.saved()["proc_rows"].clone(), cfg.proc_rows), (5.into(), 5));
   }
 
   #[test]
