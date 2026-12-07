@@ -1,3 +1,5 @@
+Done: 2026-12-07, PR #7
+
 # Codex and Claude panels
 
 On a Mac where Codex and Claude Code agents work, the TUI shows one panel per tool between the metric boxes and the process list: how many agents run, the plan limits (5h and week) and today's tokens, in digits big enough to read across a room. The target is a screen that shows `macmon` all day, such as an office wall display fed over SSH, so the panels need no keys. A setting caps the process list (the top 10), so the panels and the graphs get the room.
@@ -86,7 +88,7 @@ About 1,450 production lines in all, more than the ~200 per PR of `AGENTS.md`: t
 1. `feat: cap the process rows` (~45): `proc_rows`, the layout, the readme, and this plan.
 2. `feat: read Codex agents and usage` (~500): `src/app/agents/mod.rs` (types, incremental reading, time helpers), `codex.rs` and the `macmon debug` section.
 3. `feat: read Claude agents and tokens` (~140): `src/app/agents/claude.rs` and its debug lines.
-4. `feat: agent panels` (~240): the reader thread, layout, text view, `a`, help and readme.
+4. `feat: agent panels` (~210): the reader thread, layout, text view, `a`, help and readme.
 5. `feat: big digits in the agent panels` (~150): the tiles and the font.
 6. `feat: share agents with macmon agents` (~400): the helper, the shared file, `?` and `helper not running`, Claude's usage through `/usage`, `--install`; moves this plan to `completed/`.
 
@@ -97,9 +99,15 @@ About 1,450 production lines in all, more than the ~200 per PR of `AGENTS.md`: t
 - [x] PR 3: Claude reader: live sessions and pid reuse, `busy` / `idle` and any other status the files show (check one while a permission prompt is open), tokens once per message id, plan tier, subagent transcripts; tests on fixture files; debug lines.
 - [x] PR 4: reader thread every 2 s while the panels are on; panels in the layout (side by side, stacked, hidden); text rows; `a` and `show_agents`; help and readme; render tests at 80x24, 120x40 and 200x60.
 - [x] PR 5: tiles and 3-row digits; tokens dropped first; text view when they don't fit; tests.
-- [ ] PR 6: `macmon agents` (file, permissions, names left out, usage thread, `--once`), `--install` / `--uninstall`; the TUI reading the file without homes; `?` and `helper not running`; Claude's usage in the own user's TUI; tests; readme.
-- [ ] `make check`, `make test` and `make loc REF=origin/main` for each PR.
+- [x] PR 6: `macmon agents` (file, permissions, names left out, usage thread, `--once`), `--install` / `--uninstall`; the TUI reading the file without homes; `?` and `helper not running`; Claude's usage in the own user's TUI; tests; readme.
+- [x] `make check`, `make test` and `make loc REF=origin/main` for each PR.
 - [ ] By hand on M-series / macOS 27.2: a Codex turn while it runs and after; a Codex subagent; a busy and an idle Claude session; the helper as a LaunchAgent after a login; the wall's TUI as another user over SSH, with the helper running and stopped; macmon's CPU use with the panels on and off.
+
+## Result
+
+Six stacked PRs, #2 to #7, of 45, 500, 140, 242, 150 and 405 production lines: about 1,480. The panels sit side by side from 40 columns each instead of 60, enough for the big digits: stacked in a 100-column terminal, Claude's panel had no rows left.
+
+By hand on M-series / macOS 27.2: the panels with this Mac's Codex and Claude Code agents, in the big and the text view; `macmon agents --install` as a LaunchAgent (the file every 2 s, Claude's usage every 5 minutes, an empty log, about 0% CPU); a TUI without agent homes showing the file; `?` and `helper not running` once the helper stopped, and back when it ran again. Not by hand: the wall's TUI as another user over SSH, a Codex subagent, a Claude session at a permission prompt, and macmon's CPU use with the panels on and off.
 
 ## Later, separate plans
 

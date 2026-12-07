@@ -13,6 +13,7 @@ mod widgets;
 
 use std::io::{self, Stdout, Write, stdout};
 use std::ops::ControlFlow;
+use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, RwLock, mpsc};
 use std::thread;
@@ -332,7 +333,8 @@ fn run_sampler_thread(tx: mpsc::Sender<Event>, msec: Arc<RwLock<u32>>, shown: Ar
 const AGENTS_PERIOD: Duration = Duration::from_secs(2);
 
 /// Reads the agent files every `AGENTS_PERIOD` while the panels are `shown` (at once when they
-/// show) and sends the reports. Stops once the app is gone.
+/// show) and sends the reports: this user's, or without Codex and Claude Code homes, those that
+/// `macmon agents` shares. Stops once the app is gone.
 fn run_agents_thread(tx: mpsc::Sender<Event>, shown: Arc<AtomicBool>) {
   thread::spawn(move || {
     let (mut codex, mut claude) = agents::readers();
@@ -344,8 +346,12 @@ fn run_agents_thread(tx: mpsc::Sender<Event>, shown: Arc<AtomicBool>) {
         last = Some(Instant::now());
         let now = unix_secs(SystemTime::now());
         let codex = codex.as_mut().map(|codex| codex.read(now));
-        let reports = codex.into_iter().chain(claude.as_mut().map(|claude| claude.read(now)));
-        if tx.send(Event::Agents(reports.collect())).is_err() {
+        let mut reports: Vec<_> =
+          codex.into_iter().chain(claude.as_mut().map(|claude| claude.read(now))).collect();
+        if reports.is_empty() {
+          reports = agents::share::read(Path::new(agents::share::SHARED_FILE), now);
+        }
+        if tx.send(Event::Agents(reports)).is_err() {
           return;
         }
       }
@@ -1359,7 +1365,7 @@ mod tests {
     );
     assert!(title.contains("╭─ Claude · Max 5x ─"), "{title}");
     let labels = row(&buf, 21);
-    assert!(labels.contains("agents running") && labels.contains("tokens today"), "{labels}");
+    assert!(labels.contains("agents running") && labels.contains("5h · no data"), "{labels}");
     assert!(row(&buf, 25).contains("0 out"));
     assert!(app.agents_shown.load(Ordering::Relaxed));
   }

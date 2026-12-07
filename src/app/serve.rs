@@ -233,7 +233,7 @@ fn serve_url(host: &str, port: u16) -> String {
   format!("http://{host}:{port}")
 }
 
-fn escape_xml(value: &str) -> String {
+pub(crate) fn escape_xml(value: &str) -> String {
   value
     .replace('&', "&amp;")
     .replace('<', "&lt;")

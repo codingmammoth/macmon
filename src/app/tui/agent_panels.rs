@@ -27,7 +27,7 @@ const GLYPHS: &[(char, [u8; 5])] = &[
   ('4', [5, 5, 7, 1, 1]), ('5', [7, 4, 7, 1, 7]), ('6', [7, 4, 7, 5, 7]), ('7', [7, 1, 1, 1, 1]),
   ('8', [7, 5, 7, 5, 7]), ('9', [7, 5, 7, 1, 7]), ('%', [5, 1, 2, 4, 5]), ('/', [1, 1, 2, 4, 4]),
   ('-', [0, 0, 7, 0, 0]), ('.', [0, 0, 0, 0, 2]), ('k', [4, 5, 6, 5, 5]), ('M', [5, 7, 5, 5, 5]),
-  ('B', [6, 5, 6, 5, 6]),
+  ('B', [6, 5, 6, 5, 6]), ('?', [7, 1, 2, 0, 2]),
 ];
 
 /// `text` in big digits: three rows of half blocks, a blank cell between the glyphs.
@@ -85,21 +85,40 @@ enum Under {
   Text(String),
 }
 
-/// The tiles of `report`: agents, a tile per limit, tokens.
+/// The tiles of `report`: `?` for numbers of a helper that stopped.
 fn tiles(report: &Report, now: i64) -> Vec<Tile> {
+  let unknown = |label: String, under| Tile { label, value: "?".into(), color: theme::DIM, under };
   let (running, all) = (report.running(), report.agents.len());
-  let color = if running > 0 { theme::BUSY } else { theme::TEXT };
-  let (value, under) = (format!("{running}/{all}"), Under::Agents(running, all));
-  let mut tiles = vec![Tile { label: "agents running".into(), value, color, under }];
+  let mut tiles = vec![if report.stale {
+    unknown("agents running".into(), Under::Text(String::new()))
+  } else {
+    let color = if running > 0 { theme::BUSY } else { theme::TEXT };
+    let (value, under) = (format!("{running}/{all}"), Under::Agents(running, all));
+    Tile { label: "agents running".into(), value, color, under }
+  }];
   for limit in &report.limits {
+    if report.stale {
+      tiles.push(unknown(limit.label(), Under::Gauge(0.0)));
+      continue;
+    }
     let used = f64::from(limit.used_at(now)) / 100.0;
     let label = format!("{} · {}", limit.label(), clock(limit.resets_at, now));
     let value = format!("{:.0}%", used * 100.0);
     tiles.push(Tile { label, value, color: gradient(used), under: Under::Gauge(used) });
   }
-  let out = Under::Text(format!("{} out", count(report.tokens.output)));
-  let value = short(report.tokens.total);
-  tiles.push(Tile { label: "tokens today".into(), value, color: theme::TEXT, under: out });
+  // Claude's usage comes from `macmon agents`: unknown while it doesn't run or can't check
+  if report.limits.is_empty() && report.tool == "Claude" {
+    for window in ["5h", "week"] {
+      tiles.push(unknown(format!("{window} · no data"), Under::Gauge(0.0)));
+    }
+  }
+  tiles.push(if report.stale {
+    unknown("tokens today".into(), Under::Text(String::new()))
+  } else {
+    let out = Under::Text(format!("{} out", count(report.tokens.output)));
+    let value = short(report.tokens.total);
+    Tile { label: "tokens today".into(), value, color: theme::TEXT, under: out }
+  });
   tiles
 }
 
@@ -173,6 +192,9 @@ pub(super) fn render(f: &mut Frame, area: Rect, report: &Report, now: i64) {
   if report.subagents > 0 {
     counts.extend([dim(" · "), text(report.subagents.to_string()), dim(" subagents")]);
   }
+  if report.stale {
+    counts = vec![dim("helper not running")];
+  }
   let inner = draw_box(f, area, Titles::new(title).right(counts));
 
   // the tokens go first when the digits don't fit
@@ -199,6 +221,9 @@ pub(super) fn render(f: &mut Frame, area: Rect, report: &Report, now: i64) {
 
 /// The lines inside a panel `width` cells wide: limits, tokens, then the agents.
 fn lines(report: &Report, now: i64, width: usize) -> Vec<Line<'static>> {
+  if report.stale {
+    return vec![dim("helper not running · start it with `macmon agents`").into()];
+  }
   let mut lines = vec![];
   if !report.limits.is_empty() {
     lines.push(limits(report, now));
@@ -311,6 +336,20 @@ mod tests {
     // none: one row says so
     report.agents.clear();
     assert_eq!(text(&report, 80)[1], "no agents");
+  }
+
+  #[test]
+  fn a_stopped_helper_shows_question_marks() {
+    let report = Report { tool: "Claude", stale: true, ..Report::default() };
+    let tiles = super::tiles(&report, 0);
+    let tiles: Vec<_> =
+      tiles.iter().map(|tile| (tile.label.as_str(), tile.value.as_str())).collect();
+    let windows = [("5h · no data", "?"), ("week · no data", "?")];
+    assert_eq!(
+      tiles,
+      [[("agents running", "?")].as_slice(), &windows, &[("tokens today", "?")]].concat()
+    );
+    assert_eq!(text(&report, 80), ["helper not running · start it with `macmon agents`"]);
   }
 
   #[test]
