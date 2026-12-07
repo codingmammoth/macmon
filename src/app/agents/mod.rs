@@ -236,6 +236,17 @@ pub(crate) fn duration(secs: i64) -> String {
   }
 }
 
+/// `950`, `14.4k`, `691k`, `11.6M`, `1.2B`: one decimal under 100.
+pub(crate) fn count(n: u64) -> String {
+  if n < 1_000 {
+    return n.to_string();
+  }
+  let units = [(1e9, "B"), (1e6, "M"), (1e3, "k")];
+  let (scale, unit) = units.into_iter().find(|&(scale, _)| n as f64 >= scale).unwrap_or(units[2]);
+  let value = n as f64 / scale;
+  if value < 99.95 { format!("{value:.1}{unit}") } else { format!("{value:.0}{unit}") }
+}
+
 /// The `Agents` section of `macmon debug`: counts and totals, no session names or directories.
 pub(crate) fn print_debug() {
   let now = unix_secs(SystemTime::now());
@@ -273,7 +284,7 @@ mod tests {
   use std::fs;
   use std::io::Write;
 
-  use super::{Limit, Tail, duration};
+  use super::{Limit, Tail, count, duration};
 
   #[test]
   fn tail_gives_complete_lines_once() {
@@ -303,7 +314,11 @@ mod tests {
   }
 
   #[test]
-  fn durations_read_short() {
+  fn numbers_and_durations_read_short() {
+    let counts = [(950, "950"), (14_432, "14.4k"), (691_045, "691k"), (11_586_798, "11.6M")];
+    for (n, text) in counts.into_iter().chain([(200_557_166, "201M"), (1_234_567_890, "1.2B")]) {
+      assert_eq!(count(n), text);
+    }
     for (secs, text) in [(-5, "0s"), (45, "45s"), (300, "5m"), (7800, "2h10m"), (273_600, "3d04h")]
     {
       assert_eq!(duration(secs), text);

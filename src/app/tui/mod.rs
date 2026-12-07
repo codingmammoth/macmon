@@ -1,5 +1,6 @@
 //! Terminal user interface.
 
+mod agent_panels;
 mod boxes;
 mod help;
 mod info;
@@ -15,7 +16,7 @@ use std::ops::ControlFlow;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, RwLock, mpsc};
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 use info::Info;
 use kill::Kill;
@@ -30,6 +31,7 @@ use ratatui::crossterm::{ExecutableCommand, cursor, terminal};
 use ratatui::prelude::*;
 use store::{CpuClusters, FanStore, FreqSample, FreqStore, MemoryStore, PowerStore, TempStore};
 
+use crate::agents::{self, Report, unix_secs};
 use crate::config::{Config, TUI_MIN_MS};
 use crate::procs::{ProcInfo, ProcSampler};
 
@@ -113,6 +115,8 @@ enum Event {
     metrics: Box<Metrics>,
     procs: Option<(u64, Vec<ProcInfo>)>,
   },
+  /// The panels of the agent tools found, Codex first.
+  Agents(Vec<Report>),
   /// The sampler failed: the app ends with this error.
   Failed(String),
   Key(KeyEvent),
@@ -324,6 +328,32 @@ fn run_sampler_thread(tx: mpsc::Sender<Event>, msec: Arc<RwLock<u32>>, shown: Ar
   });
 }
 
+/// Time between two reads of the agent files.
+const AGENTS_PERIOD: Duration = Duration::from_secs(2);
+
+/// Reads the agent files every `AGENTS_PERIOD` while the panels are `shown` (at once when they
+/// show) and sends the reports. Stops once the app is gone.
+fn run_agents_thread(tx: mpsc::Sender<Event>, shown: Arc<AtomicBool>) {
+  thread::spawn(move || {
+    let (mut codex, mut claude) = agents::readers();
+    let mut last: Option<Instant> = None;
+    loop {
+      if !shown.load(Ordering::Relaxed) {
+        last = None;
+      } else if last.is_none_or(|at| at.elapsed() >= AGENTS_PERIOD) {
+        last = Some(Instant::now());
+        let now = unix_secs(SystemTime::now());
+        let codex = codex.as_mut().map(|codex| codex.read(now));
+        let reports = codex.into_iter().chain(claude.as_mut().map(|claude| claude.read(now)));
+        if tx.send(Event::Agents(reports.collect())).is_err() {
+          return;
+        }
+      }
+      thread::sleep(Duration::from_millis(100));
+    }
+  });
+}
+
 // MARK: App
 
 #[derive(Debug, Default)]
@@ -365,6 +395,11 @@ pub struct App {
   info: Option<Info>,
   /// The kill popup (`k`) for the selected process.
   kill: Kill,
+
+  /// The latest reports of the agent tools, for their panels.
+  agents: Vec<Report>,
+  /// Whether the agent panels are on; their files are read only then.
+  agents_shown: Arc<AtomicBool>,
 }
 
 impl App {
@@ -457,6 +492,10 @@ impl App {
         return ControlFlow::Continue(());
       }
       Event::Resize => return ControlFlow::Continue(()),
+      Event::Agents(reports) => {
+        self.agents = reports;
+        return ControlFlow::Continue(());
+      }
       Event::Failed(_) => return ControlFlow::Break(()),
     };
 
@@ -517,6 +556,7 @@ impl App {
       // change a setting without a change on screen
       KeyCode::Char('p') if self.procs_fit => self.cfg.toggle_procs(),
       KeyCode::Char('v') => self.cfg.toggle_view_type(),
+      KeyCode::Char('a') => self.cfg.toggle_agents(),
       // the last `Char` arm: it takes every character left while the list is on screen
       KeyCode::Char(c) if self.procs_visible() => match (c, self.proc_view.selected()) {
         ('i', Some(proc)) if !self.proc_view.exited(proc) => {
@@ -572,13 +612,19 @@ impl App {
   /// Screen layout for the current settings and metrics.
   fn layout(&self, area: Rect) -> LayoutPlan {
     let (procs, clusters) = (self.cfg.show_procs, self.clusters.items.len());
-    compute_layout(area, procs, self.cfg.proc_rows, clusters, !self.soc.vm)
+    let panels: Vec<u16> = if self.cfg.show_agents {
+      self.agents.iter().map(agent_panels::height).collect()
+    } else {
+      vec![]
+    };
+    compute_layout(area, procs, self.cfg.proc_rows, &panels, clusters, !self.soc.vm)
   }
 
   /// Layout of a frame for the window `area`, with the state that follows the window updated
   /// before anything is drawn: whether the process list fits, and whether it is on screen.
   fn layout_frame(&mut self, area: Rect) -> LayoutPlan {
     self.procs_fit = layout::procs_fit(area);
+    self.agents_shown.store(self.cfg.show_agents, Ordering::Relaxed);
     let plan = self.layout(area);
     self.set_procs_visible(plan.proc.is_some());
     plan
@@ -589,6 +635,10 @@ impl App {
 
     // the key hints go on the lowest box: the process box, or the metrics box without it
     self.render_metrics_box(f, &plan);
+    let now = unix_secs(SystemTime::now());
+    for (report, &area) in self.agents.iter().zip(&plan.panels) {
+      agent_panels::render(f, area, report, now);
+    }
     if let Some(r) = plan.proc {
       self.render_proc_box(f, r);
       self.info.iter_mut().for_each(|info| info.render(f, r, self.proc_view.paused));
@@ -608,6 +658,7 @@ impl App {
 
     let (tx, rx) = mpsc::channel::<Event>();
     run_sampler_thread(tx.clone(), msec.clone(), self.procs_shown.clone());
+    run_agents_thread(tx.clone(), self.agents_shown.clone());
 
     // the guard restores the terminal on every way out of here, `?` included
     let (mut term, _guard) = enter_term()?;
@@ -636,7 +687,7 @@ mod tests {
   use std::num::NonZeroU16;
   use std::ops::ControlFlow;
   use std::sync::RwLock;
-  use std::sync::atomic::AtomicBool;
+  use std::sync::atomic::{AtomicBool, Ordering};
   use std::time::{Duration, Instant};
 
   use macmon::{CpuTierInfo, CpuTierMetrics, FanMetric, MemMetrics, Metrics, SocInfo, TempMetrics};
@@ -654,6 +705,7 @@ mod tests {
   use super::layout::Metric;
   use super::theme::{self, gradient};
   use super::{App, Event, ProcsShown, procs_due, restore_term_once};
+  use crate::agents::Report;
   use crate::config::{Config, ProcSort, RatioMode, TUI_MAX_MS, TUI_MIN_MS, TempConfig, ViewType};
   use crate::fds::{Kind, OpenFile};
   use crate::procs::ProcInfo;
@@ -1283,6 +1335,33 @@ mod tests {
     assert_eq!(app.proc_view.selected_pid(), Some(631));
     click(&mut app, 30, PROC_Y + 2);
     assert_eq!(app.proc_view.selected_pid(), None);
+  }
+
+  #[test]
+  fn a_shows_the_agent_panels_between_the_boxes() {
+    let file = TempConfig::new("a_shows_the_agent_panels_between_the_boxes");
+    let mut app = with_procs(saving_app(&file), varied_procs());
+    let report = |tool, plan: &str| Report { tool, plan: Some(plan.into()), ..Report::default() };
+    app.agents = vec![report("Codex", "Pro"), report("Claude", "Max 5x")];
+    assert!(!render_to_string(&mut app, 200, 50).contains("Codex"));
+    assert!(!app.agents_shown.load(Ordering::Relaxed));
+
+    // side by side under the metrics box, which gives them its rows down to its lowest
+    assert!(app.handle_key(key('a')).is_continue());
+    assert_eq!(file.saved()["show_agents"], true);
+    let buf = render_buffer(&mut app, 200, 50);
+    let plan = app.layout(buf.area);
+    assert_eq!(plan.panels.iter().map(|r| (r.x, r.y)).collect::<Vec<_>>(), [(0, 20), (100, 20)]);
+    let title = row(&buf, 20);
+    assert!(
+      title.starts_with("╭─ Codex · Pro ─") && title.contains(" 0 running · 0 idle "),
+      "{title}"
+    );
+    assert!(title.contains("╭─ Claude · Max 5x ─"), "{title}");
+    assert!(
+      row(&buf, 21).contains("today 0 tokens · 0 out") && row(&buf, 22).contains("no agents")
+    );
+    assert!(app.agents_shown.load(Ordering::Relaxed));
   }
 
   #[test]

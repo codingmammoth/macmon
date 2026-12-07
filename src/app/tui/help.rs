@@ -25,6 +25,7 @@ const HELP: &[Row] = &[
   Section("Keys"),
   Key("q", "quit"),
   Key("p", "show / hide the processes"),
+  Key("a", "show / hide the Codex and Claude panels"),
   Key("v", "graph / gauge"),
   Key("r", "CPU and GPU usage: freq / raw"),
   Key("- / +", "update interval"),
