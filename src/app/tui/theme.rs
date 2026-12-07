@@ -36,6 +36,11 @@ pub(super) fn paused() -> Span<'static> {
   Span::styled("paused", Style::new().fg(Color::Yellow).add_modifier(Modifier::BOLD))
 }
 
+/// A working agent: green (ANSI 2).
+pub(super) fn busy<'a>(text: impl Into<Cow<'a, str>>) -> Span<'a> {
+  Span::styled(text, Color::Green)
+}
+
 /// A filter word that is ignored: red (ANSI 1).
 pub(super) fn warn<'a>(text: impl Into<Cow<'a, str>>) -> Span<'a> {
   Span::styled(text, Color::Red)

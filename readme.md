@@ -93,6 +93,8 @@ Press `/` to filter the process list: commas separate alternatives, spaces combi
 
 Press `Space` to pause the process list: rows keep their order while values update, new processes wait until you resume, and the files list of `i` stops updating. Press `f` to turn the filter off and on without losing its text.
 
+Press `a` to show a panel for Codex and one for Claude Code between the boxes, for each tool whose home exists (`$CODEX_HOME` or `~/.codex`, `$CLAUDE_CONFIG_DIR` or `~/.claude`): the plan limits Codex reported with its last turn, today's tokens and a row per agent, running (`●`) or idle (`○`). macmon only reads the tools' files: it makes no network request and never writes there.
+
 ### JSON output
 
 You can use the `pipe` subcommand to output metrics in JSON format, which makes it suitable for piping into other tools or scripts. For example:

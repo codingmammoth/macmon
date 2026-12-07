@@ -86,7 +86,7 @@ About 1,450 production lines in all, more than the ~200 per PR of `AGENTS.md`: t
 1. `feat: cap the process rows` (~45): `proc_rows`, the layout, the readme, and this plan.
 2. `feat: read Codex agents and usage` (~500): `src/app/agents/mod.rs` (types, incremental reading, time helpers), `codex.rs` and the `macmon debug` section.
 3. `feat: read Claude agents and tokens` (~140): `src/app/agents/claude.rs` and its debug lines.
-4. `feat: agent panels` (~210): the reader thread, layout, text view, `a`, help and readme.
+4. `feat: agent panels` (~240): the reader thread, layout, text view, `a`, help and readme.
 5. `feat: big digits in the agent panels` (~150): the tiles and the font.
 6. `feat: share agents with macmon agents` (~400): the helper, the shared file, `?` and `helper not running`, Claude's usage through `/usage`, `--install`; moves this plan to `completed/`.
 
@@ -95,7 +95,7 @@ About 1,450 production lines in all, more than the ~200 per PR of `AGENTS.md`: t
 - [x] PR 1: `proc_rows` in the config and the layout; layout tests with and without a cap at 80x24 and in a large window; readme.
 - [x] PR 2: Codex reader: running, idle and stale threads, subagents, names, tokens since midnight, limits and credits, a reset window, incremental reads and cut lines; tests on fixture files; `macmon debug` section.
 - [x] PR 3: Claude reader: live sessions and pid reuse, `busy` / `idle` and any other status the files show (check one while a permission prompt is open), tokens once per message id, plan tier, subagent transcripts; tests on fixture files; debug lines.
-- [ ] PR 4: reader thread every 2 s while the panels are on; panels in the layout (side by side, stacked, hidden); text rows; `a` and `show_agents`; help and readme; render tests at 80x24, 120x40 and 200x60.
+- [x] PR 4: reader thread every 2 s while the panels are on; panels in the layout (side by side, stacked, hidden); text rows; `a` and `show_agents`; help and readme; render tests at 80x24, 120x40 and 200x60.
 - [ ] PR 5: tiles and 3-row digits; tokens dropped first; text view when they don't fit; tests.
 - [ ] PR 6: `macmon agents` (file, permissions, names left out, usage thread, `--once`), `--install` / `--uninstall`; the TUI reading the file without homes; `?` and `helper not running`; Claude's usage in the own user's TUI; tests; readme.
 - [ ] `make check`, `make test` and `make loc REF=origin/main` for each PR.

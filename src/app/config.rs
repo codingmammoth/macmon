@@ -84,6 +84,10 @@ pub struct Config {
   #[serde_inline_default(0)]
   pub proc_rows: u16,
 
+  /// Codex and Claude Code panels between the metric boxes and the process list (`a`).
+  #[serde_inline_default(false)]
+  pub show_agents: bool,
+
   /// Interval from `-i` for this run only: used instead of the saved one, never saved. `-` / `+`
   /// replace both.
   #[serde(skip)]
@@ -209,6 +213,11 @@ impl Config {
 
   pub fn toggle_procs(&mut self) {
     self.show_procs = !self.show_procs;
+    self.save();
+  }
+
+  pub fn toggle_agents(&mut self) {
+    self.show_agents = !self.show_agents;
     self.save();
   }
 
@@ -351,6 +360,8 @@ mod tests {
     let saved = |field: &str| file.saved()[field].clone();
     cfg.toggle_procs();
     assert_eq!(saved("show_procs"), false);
+    cfg.toggle_agents();
+    assert_eq!(saved("show_agents"), true);
     cfg.toggle_view_type();
     assert_eq!(saved("view_type"), "Gauge");
     cfg.toggle_ratio_mode();
