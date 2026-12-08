@@ -49,10 +49,10 @@ Compatibility: JSON and Prometheus gain one field each. `TempMetrics` gains a pu
 - [x] PR 2: SSD temperature: SMC `TH0x`, IOHID `NAND CH*`, JSON, Prometheus, readme
 - [x] PR 2: the numbers panel, `n` and `show_numbers`, help and readme
 - [x] By hand: `TH0x` and `NAND CH0 temp` under disk writes, `macmon pipe` on the Mac mini M1 (macOS 27.2)
-- [ ] By hand: the wall at 120×32 in foot
+- [x] By hand: the wall at 120×32 in foot
 
 ## Result
 
 Two stacked PRs: #9 of 9 production lines clears the screen, #10 of 192 adds the SSD temperature and the panel.
 
-By hand on a Mac mini M1 with macOS 27.2: under disk writes `TH0x` rose from 34.4 to 38.8 °C and `NAND CH0 temp` from 33 to 41 °C, while both stayed flat under a CPU load that took the CPU from 37 to 51 °C. `macmon pipe` gives `ssd_temp_avg` 35.4 °C, `net_in` 8–212 kB/s, `net_out` 3–8 kB/s and the fan at 1,694 of 4,499 rpm. In GNU screen without `altscreen`, 17 of 32 rows kept the previous session's text before #9 and none after it. Not by hand: the IOHID path on a Mac without the SMC CPU keys, a Mac without `TH0x`, a Mac with two fans and, until it runs there, the wall.
+By hand on a Mac mini M1 with macOS 27.2: under disk writes `TH0x` rose from 34.4 to 38.8 °C and `NAND CH0 temp` from 33 to 41 °C, while both stayed flat under a CPU load that took the CPU from 37 to 51 °C. `macmon pipe` gives `ssd_temp_avg` 35.4 °C, `net_in` 8–212 kB/s, `net_out` 3–8 kB/s and the fan at 1,694 of 4,499 rpm. In GNU screen without `altscreen`, 17 of 32 rows kept the previous session's text before #9 and none after it. On the wall, the build of #10 at 120×32 in foot shows the panel's six tiles in two rows beside a process list of 80 columns, with the agent panels and graphs unchanged. Not by hand: the IOHID path on a Mac without the SMC CPU keys, a Mac without `TH0x` and a Mac with two fans.
