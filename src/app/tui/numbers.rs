@@ -11,21 +11,23 @@ use super::theme::{self, gradient, heading};
 
 /// Cells of a tile: a blank, three big digits and a dot.
 pub(super) const TILE_WIDTH: u16 = 14;
+/// Least tile width for three digits of a fraction (`0.12`): a wider blank between the tiles, so
+/// their values don't run together.
+const PRECISE_WIDTH: u16 = 16;
 /// Least full height of a network graph in bytes per second (1 Mbps), so idle traffic stays low.
 const NET_FLOOR: u64 = 125_000;
 /// The same for the disk graph: 10 MB/s.
 const DISK_FLOOR: u64 = 10_000_000;
 
-/// `value` in three digits (`0.12`, `1.25`, `12.5`, `125`) with the first unit, or a thousandth
-/// of it with the second from 999.5.
-fn scaled(value: f64, units: [&'static str; 2]) -> (String, &'static str) {
+/// `value` with the first unit, or a thousandth of it with the second from 999.5: three digits
+/// when `precise` (`0.12`, `1.25`, `12.5`, `125`), else a decimal only below 10 (`0.1`, `12`).
+fn scaled(value: f64, units: [&'static str; 2], precise: bool) -> (String, &'static str) {
   let (value, unit) = if value < 999.5 { (value, units[0]) } else { (value / 1e3, units[1]) };
-  let decimals = if value < 9.995 {
-    2
-  } else if value < 99.95 {
-    1
-  } else {
-    0
+  let decimals = match precise {
+    true if value < 9.995 => 2,
+    true if value < 99.95 => 1,
+    false if value < 9.95 => 1,
+    _ => 0,
   };
   (format!("{value:.decimals$}"), unit)
 }
@@ -38,8 +40,8 @@ fn temp(label: &str, celsius: f32, warm: f32) -> Tile {
 }
 
 impl App {
-  /// The tiles with a reading, in the order they fill the panel.
-  pub(super) fn number_tiles(&self) -> Vec<Tile> {
+  /// The tiles with a reading, in the order they fill the panel; rates `precise` as `scaled`.
+  pub(super) fn number_tiles(&self, precise: bool) -> Vec<Tile> {
     let cpu = self.cpu.ratio(self.cfg.ratio_mode);
     let mut tiles = vec![Tile {
       label: "CPU %".into(),
@@ -61,7 +63,7 @@ impl App {
     ];
     for (name, store, scale, units, floor) in rates {
       let Some(&bytes) = store.items.first() else { continue };
-      let (value, unit) = scaled(bytes as f64 * scale, units);
+      let (value, unit) = scaled(bytes as f64 * scale, units, precise);
       let under = Under::Graph { data: store.items.clone(), max: None, floor };
       tiles.push(Tile { label: format!("{name} {unit}"), value, color: theme::TEXT, under });
     }
@@ -79,8 +81,9 @@ impl App {
   /// fit, row by row.
   pub(super) fn render_numbers(&self, f: &mut Frame, area: Rect) {
     let inner = draw_box(f, area, Titles::new(vec![heading("now")]));
-    let tiles = self.number_tiles();
-    let cols = (inner.width / TILE_WIDTH).clamp(1, tiles.len() as u16);
+    let fit = (inner.width / TILE_WIDTH).max(1);
+    let tiles = self.number_tiles(inner.width / fit >= PRECISE_WIDTH);
+    let cols = fit.min(tiles.len() as u16);
     let edge =
       |col: u16| inner.x + (u32::from(inner.width) * u32::from(col) / u32::from(cols)) as u16;
     let shown = usize::from(cols * (inner.height / BIG_ROWS));
@@ -100,19 +103,17 @@ mod tests {
 
   #[test]
   fn rates_fit_three_digits_with_the_unit_apart() {
-    let mbps = [0.004, 0.124, 1.25, 9.996, 12.46, 125.4, 999.4, 999.6, 1250.0];
-    let shown: Vec<_> = mbps.into_iter().map(|v| scaled(v, ["Mbps", "Gbps"])).collect();
-    let expected = [
-      ("0.00", "Mbps"),
-      ("0.12", "Mbps"),
-      ("1.25", "Mbps"),
-      ("10.0", "Mbps"),
-      ("12.5", "Mbps"),
-      ("125", "Mbps"),
-      ("999", "Mbps"),
-      ("1.00", "Gbps"),
-      ("1.25", "Gbps"),
-    ];
-    assert_eq!(shown, expected.map(|(value, unit)| (value.to_string(), unit)));
+    let mbps = [0.004, 0.124, 1.25, 9.96, 9.996, 12.46, 125.4, 999.4, 999.6, 1250.0];
+    let shown = |precise| {
+      let values = mbps.into_iter().map(|v| scaled(v, ["Mbps", "Gbps"], precise));
+      values.map(|(value, unit)| format!("{value} {unit}")).collect::<Vec<_>>()
+    };
+    let precise = ["0.00", "0.12", "1.25", "9.96", "10.0", "12.5", "125", "999", "1.00", "1.25"];
+    let narrow = ["0.0", "0.1", "1.2", "10", "10", "12", "125", "999", "1.0", "1.2"];
+    for (precise, values) in [(true, precise), (false, narrow)] {
+      let units = ["Mbps"; 8].into_iter().chain(["Gbps"; 2]);
+      let expected: Vec<_> = values.iter().zip(units).map(|(v, u)| format!("{v} {u}")).collect();
+      assert_eq!(shown(precise), expected, "precise: {precise}");
+    }
   }
 }

@@ -24,8 +24,8 @@ The numbers panel of #8 works on the office wall. Seen from across the room, the
   3. `GPU °C`, while the GPU sensors have a reading.
 - `mem pressure %`: the memory pressure of Activity Monitor in its level's color, over a gauge. Left out without a reading.
 - `disk MB/s`: the bytes read and written per second, in megabytes, over the history graph, scaled to its peak but at least 10 MB/s.
-- Network in megabits per second, with three digits: `0.12`, `1.25`, `12.5`, `125`, or Gbps from 999.5 Mbps.
-- A dot in big digits takes one cell instead of three, so `0.12` fits a tile.
+- Network in megabits per second, or Gbps from 999.5 Mbps. Three digits in tiles of 16 cells or more (`0.12`, `1.25`, `12.5`, `125`); in narrower ones, such as the wall's 13 and 14, a decimal only below 10 (`0.1`, `12`), so a blank stays between the values.
+- A dot in big digits takes one cell instead of three.
 
 ### Process list
 
@@ -52,6 +52,6 @@ Compatibility: no change to JSON, Prometheus, the library API or the config. The
 
 ## Result
 
-One PR, #12, of 49 production lines on top of #10.
+One PR, #12, of 52 production lines on top of #10.
 
 By hand on the Mac mini M1 with macOS 27.2: the build with the wall's settings at 120×32 in GNU screen shows NAME, CPU%, MEM and GPU% beside two rows of four tiles; `macmon pipe` read a memory pressure of 70% at the warning level and 115 MB/s read and 90 MB/s written while Xcode and the Simulator ran. Not by hand: a red AI pace, a critical memory pressure, traffic in Gbps and a GPU temperature in a window wide enough for its tile.

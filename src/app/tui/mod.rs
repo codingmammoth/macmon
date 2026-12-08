@@ -1440,7 +1440,7 @@ mod tests {
 
     // every reading in the panel's order, units in the labels and three digits at most
     let tiles: Vec<_> =
-      app.number_tiles().into_iter().map(|tile| (tile.label, tile.value, tile.color)).collect();
+      app.number_tiles(true).into_iter().map(|tile| (tile.label, tile.value, tile.color)).collect();
     use ratatui::style::Color;
     let (green, yellow, text) = (Color::Green, Color::Yellow, theme::TEXT);
     let expected = [
@@ -1475,6 +1475,10 @@ mod tests {
       panel(numbers.y + 6),
       "│ net ↓ Mbps    net ↑ Mbps     disk MB/s     fan krpm      │"
     );
+    // tiles of 13 and 14 cells: rates with a decimal less (`9.9`), so a blank stays between them
+    let values = app.number_tiles(false).into_iter().skip(4).take(3).map(|tile| tile.value);
+    assert_eq!(values.collect::<Vec<_>>(), ["9.9", "0.0", "205"]);
+    assert_eq!(panel(numbers.y + 9).chars().skip(11).take(5).collect::<String>(), "     ");
     // the wall's process list: NAME, CPU%, MEM and GPU%
     let header = row(&buf, plan.proc.expect("process box").y + 1);
     assert!(header.starts_with("│ NAME ") && header.contains("CPU%"), "{header}");
