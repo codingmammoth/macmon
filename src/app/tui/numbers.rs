@@ -1,5 +1,5 @@
 //! Numbers panel (`n`): big digits beside the process list, readable from across a room: CPU usage,
-//! memory pressure, temperatures, network and disk traffic and the fan.
+//! memory pressure, CPU and SSD temperature, network and disk traffic and the fan.
 
 use ratatui::Frame;
 use ratatui::layout::Rect;
@@ -73,17 +73,17 @@ impl App {
       let under = Under::Gauge(ratio);
       tiles.push(Tile { label: "fan krpm".into(), value, color: gradient(ratio), under });
     }
-    tiles.extend(self.gpu_temp.last().map(|celsius| temp("GPU °C", celsius, CHIP_WARM)));
     tiles
   }
 
-  /// The panel in `area`: the tiles in as many columns of `TILE_WIDTH` and rows of `BIG_ROWS` as
-  /// fit, row by row.
+  /// The panel in `area`: the tiles row by row in rows of `BIG_ROWS`, in as few columns of at least
+  /// `TILE_WIDTH` as hold them all, so the rows are even and the tiles as wide as they can be.
   pub(super) fn render_numbers(&self, f: &mut Frame, area: Rect) {
     let inner = draw_box(f, area, Titles::new(vec![heading("now")]));
-    let fit = (inner.width / TILE_WIDTH).max(1);
-    let tiles = self.number_tiles(inner.width / fit >= PRECISE_WIDTH);
-    let cols = fit.min(tiles.len() as u16);
+    let rows = (inner.height / BIG_ROWS).max(1);
+    let needed = (self.number_tiles(false).len() as u16).div_ceil(rows);
+    let cols = (inner.width / TILE_WIDTH).clamp(1, needed.max(1));
+    let tiles = self.number_tiles(inner.width / cols >= PRECISE_WIDTH);
     let edge =
       |col: u16| inner.x + (u32::from(inner.width) * u32::from(col) / u32::from(cols)) as u16;
     let shown = usize::from(cols * (inner.height / BIG_ROWS));

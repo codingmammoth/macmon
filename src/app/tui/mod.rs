@@ -1452,38 +1452,36 @@ mod tests {
       ("net ↑ Mbps", "0.02", text),
       ("disk MB/s", "205", text),
       ("fan krpm", "1.2", green),
-      ("GPU °C", "40", green),
     ];
     let expected = expected.map(|(label, value, color)| (label.into(), value.into(), color));
     assert_eq!(tiles, expected);
 
-    // the wall, 120x32: the right half of the 13-row process box, two rows of four tiles
+    // the wall, 120x32: the right three fifths of the 13-row process box, two rows of four tiles
     assert!(app.handle_key(key('n')).is_continue());
     assert_eq!(file.saved()["show_numbers"], true);
     let buf = render_buffer(&mut app, 120, 32);
     let plan = app.layout(buf.area);
     let numbers = plan.numbers.expect("numbers panel");
-    assert_eq!((numbers.x, numbers.width, numbers.height), (60, 60, 13));
-    assert_eq!(plan.proc.map(|r| r.width), Some(60));
-    let panel = |y| row(&buf, y).chars().skip(60).collect::<String>();
+    assert_eq!((numbers.x, numbers.width, numbers.height), (48, 72, 13));
+    assert_eq!(plan.proc.map(|r| r.width), Some(48));
+    let panel = |y| row(&buf, y).chars().skip(48).collect::<String>();
     assert!(panel(numbers.y).starts_with("╭─ now ─"), "{}", panel(numbers.y));
+    let rows = [1, 6, 9].map(|dy| panel(numbers.y + dy));
     assert_eq!(
-      panel(numbers.y + 1),
-      "│ CPU %         mem pressure % CPU °C        SSD °C        │"
+      rows,
+      [
+        "│ CPU %            mem pressure %    CPU °C           SSD °C           │",
+        "│ net ↓ Mbps       net ↑ Mbps        disk MB/s        fan krpm         │",
+        // tiles of 17 and 18 cells: rates in three digits (`9.92`) with a blank of 4 cells after
+        "│ ▀▀▀ ▀ ▀▀▀ ▀▀▀    ▀▀▀ ▀ ▀▀▀ ▀▀▀     ▀▀▀ ▀▀▀ ▀▀▀      ▀▀▀ ▀ ▀▀▀        │",
+      ]
     );
-    assert_eq!(
-      panel(numbers.y + 6),
-      "│ net ↓ Mbps    net ↑ Mbps     disk MB/s     fan krpm      │"
-    );
-    // tiles of 13 and 14 cells: rates with a decimal less (`9.9`), so a blank stays between them
     let values = app.number_tiles(false).into_iter().skip(4).take(3).map(|tile| tile.value);
     assert_eq!(values.collect::<Vec<_>>(), ["9.9", "0.0", "205"]);
-    assert_eq!(panel(numbers.y + 9).chars().skip(11).take(5).collect::<String>(), "     ");
     // the wall's process list: NAME, CPU%, MEM and GPU%
     let header = row(&buf, plan.proc.expect("process box").y + 1);
     assert!(header.starts_with("│ NAME ") && header.contains("CPU%"), "{header}");
     assert!(!["PID", "USER", "TIME", "POWER"].iter().any(|c| header.contains(c)), "{header}");
-    assert!(!screen_text(&buf).contains("GPU °C"));
 
     // off again: the process list takes the whole width
     assert!(app.handle_key(key('n')).is_continue());

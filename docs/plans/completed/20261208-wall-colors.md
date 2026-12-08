@@ -2,7 +2,7 @@ Done: 2026-12-08, PR #12
 
 # Wall colors, Mbit/s and more big numbers
 
-The numbers panel of #8 works on the office wall. Seen from across the room, the colors warn too early: 35% of a weekly AI limit, 55% CPU and 58 °C all show in yellow, as the scale turns yellow at a third and red at two thirds. The unused part of a gauge can't be told from the background, and the panel has room for more readings if the process list gives up half of its width instead of a third: the list on the wall needs NAME, CPU%, MEM and GPU%, not PID, USER, TIME or the POWER that the wall's user can't read.
+The numbers panel of #8 works on the office wall. Seen from across the room, the colors warn too early: 35% of a weekly AI limit, 55% CPU and 58 °C all show in yellow, as the scale turns yellow at a third and red at two thirds. The unused part of a gauge can't be told from the background, and the panel has room for more readings if the process list gives up three fifths of its width instead of a third: the list on the wall needs NAME, CPU%, MEM and GPU%, not PID, USER, TIME or the POWER that the wall's user can't read.
 
 ## Behavior
 
@@ -17,14 +17,13 @@ The numbers panel of #8 works on the office wall. Seen from across the room, the
 
 ### Numbers panel
 
-- Half of the process box, at the same rows, when that half has room for three tiles: 44 columns (windows of 88 or more).
-- Tiles of 14 cells: four columns and two rows at the wall's 120×32. In this order:
+- Three fifths of the process box, at the same rows, when the list keeps 40 columns (windows of 98 or more).
+- Tiles of at least 14 cells, in as few columns as hold them all, so the rows are even and the tiles as wide as they can be: four columns of 17 and 18 cells and two rows at the wall's 120×32. In this order:
   1. `CPU %`, `mem pressure %`, `CPU °C`, `SSD °C`
   2. `net ↓ Mbps`, `net ↑ Mbps`, `disk MB/s`, `fan krpm`
-  3. `GPU °C`, while the GPU sensors have a reading.
 - `mem pressure %`: the memory pressure of Activity Monitor in its level's color, over a gauge. Left out without a reading.
 - `disk MB/s`: the bytes read and written per second, in megabytes, over the history graph, scaled to its peak but at least 10 MB/s.
-- Network in megabits per second, or Gbps from 999.5 Mbps. Three digits in tiles of 16 cells or more (`0.12`, `1.25`, `12.5`, `125`); in narrower ones, such as the wall's 13 and 14, a decimal only below 10 (`0.1`, `12`), so a blank stays between the values.
+- Network in megabits per second, or Gbps from 999.5 Mbps. Three digits in tiles of 16 cells or more (`0.12`, `1.25`, `12.5`, `125`); in narrower ones, a decimal only below 10 (`0.1`, `12`), so a blank stays between the values.
 - A dot in big digits takes one cell instead of three.
 
 ### Process list
@@ -40,6 +39,8 @@ Compatibility: no change to JSON, Prometheus, the library API or the config. The
 - Temperatures as agreed: CPU and GPU 70 and 80 °C; Apple Silicon throttles only around 100 °C, so this shows a busy Mac early. The SSD 60 and 70 °C, the usual rating of NAND.
 - The pace rather than the share used for AI limits: 50% after a day of a week is a problem, 90% an hour before the reset isn't. A tenth of the window at least, so the first minutes don't jump to red.
 - Megabits for the network, as a speed; megabytes for the disk, as an amount of data.
+- Three fifths for the panel rather than half or two thirds: the list keeps 23 cells of NAME (most names whole) and the tiles 17, room for `0.12` and Gbps with a blank between them. At half they had 13 and ran together.
+- No GPU temperature tile: it has a reading only under GPU load and would reflow the panel then; the GPU box shows it.
 - Memory pressure and disk traffic as the new tiles: the M1 Mac mini sat at a memory pressure warning with 15.5 of 16 GB swap used while the disks read 115 MB/s. Both are in `Metrics` already.
 
 ## Checklist
@@ -54,4 +55,4 @@ Compatibility: no change to JSON, Prometheus, the library API or the config. The
 
 One PR, #12, of 52 production lines on top of #10.
 
-By hand on the Mac mini M1 with macOS 27.2: the build with the wall's settings at 120×32 in GNU screen shows NAME, CPU%, MEM and GPU% beside two rows of four tiles; `macmon pipe` read a memory pressure of 70% at the warning level and 115 MB/s read and 90 MB/s written while Xcode and the Simulator ran. Not by hand: a red AI pace, a critical memory pressure, traffic in Gbps and a GPU temperature in a window wide enough for its tile.
+By hand on the Mac mini M1 with macOS 27.2: the build with the wall's settings at 120×32 in GNU screen shows NAME, CPU%, MEM and GPU% beside two rows of four tiles. On the wall, at half of the box, the rates `0.16`, `0.08` and `0.07` ran together, which led to three fifths; `macmon pipe` read a memory pressure of 70% at the warning level and 115 MB/s read and 90 MB/s written while Xcode and the Simulator ran. Not by hand: a red AI pace, a critical memory pressure and traffic in Gbps.

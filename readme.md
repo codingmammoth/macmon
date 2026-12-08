@@ -93,7 +93,7 @@ Press `/` to filter the process list: commas separate alternatives, spaces combi
 
 Press `Space` to pause the process list: rows keep their order while values update, new processes wait until you resume, and the files list of `i` stops updating. Press `f` to turn the filter off and on without losing its text.
 
-In windows of 88 columns or more, the right half of the process box shows big numbers that read from across a room: CPU usage, memory pressure, CPU and SSD temperature, network traffic in and out in megabits, disk traffic, the fastest fan and, while it has a reading, the GPU temperature. The unit is in each label (`net ↓ Mbps`, `disk MB/s`, `fan krpm`). Press `n` to hide or show them.
+In windows of 98 columns or more, the right three fifths of the process box show big numbers that read from across a room: CPU usage, memory pressure, CPU and SSD temperature, network traffic in and out in megabits, disk traffic and the fastest fan. The unit is in each label (`net ↓ Mbps`, `disk MB/s`, `fan krpm`). Press `n` to hide or show them.
 
 Press `a` to show a panel for Codex and one for Claude Code between the boxes, for each tool whose home exists (`$CODEX_HOME` or `~/.codex`, `$CLAUDE_CONFIG_DIR` or `~/.claude`): the plan limits, today's tokens and the agents. With room they show big digits that read from across a room: agents running of all, each limit with its reset, and today's tokens; else a line per limit and a row per agent, running (`●`) or idle (`○`). A limit's color follows its pace, the share it ends at if used on as so far: yellow from 80%, red when it would run out before the reset. macmon only reads the tools' files and never writes there.
 
