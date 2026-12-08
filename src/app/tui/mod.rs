@@ -587,6 +587,7 @@ impl App {
       KeyCode::Char('v') => self.cfg.toggle_view_type(),
       KeyCode::Char('a') => self.cfg.toggle_agents(),
       KeyCode::Char('n') => self.cfg.toggle_numbers(),
+      KeyCode::Char('w') => self.cfg.toggle_power(),
       // the last `Char` arm: it takes every character left while the list is on screen
       KeyCode::Char(c) if self.procs_visible() => match (c, self.proc_view.selected()) {
         ('i', Some(proc)) if !self.proc_view.exited(proc) => {
@@ -647,7 +648,11 @@ impl App {
     } else {
       vec![]
     };
-    let mut plan = compute_layout(area, procs, self.cfg.proc_rows, &panels, clusters, !self.soc.vm);
+    let power = !self.soc.vm && self.cfg.show_power;
+    let mut plan = compute_layout(area, procs, self.cfg.proc_rows, &panels, clusters, power);
+    if self.cfg.show_agents {
+      plan.weigh_panels(&self.agents.iter().map(agent_panels::tile_count).collect::<Vec<_>>());
+    }
     if self.cfg.show_numbers {
       plan.split_numbers();
     }
@@ -1408,12 +1413,13 @@ mod tests {
     assert!(!render_to_string(&mut app, 200, 50).contains("Codex"));
     assert!(!app.agents_shown.load(Ordering::Relaxed));
 
-    // side by side under the metrics box, which gives them its rows down to its lowest
+    // side by side under the metrics box, which gives them its rows down to its lowest, the width
+    // shared by their tiles: Codex's two without limits yet, Claude's four
     assert!(app.handle_key(key('a')).is_continue());
     assert_eq!(file.saved()["show_agents"], true);
     let buf = render_buffer(&mut app, 200, 50);
     let plan = app.layout(buf.area);
-    assert_eq!(plan.panels.iter().map(|r| (r.x, r.y)).collect::<Vec<_>>(), [(0, 20), (100, 20)]);
+    assert_eq!(plan.panels.iter().map(|r| (r.x, r.y)).collect::<Vec<_>>(), [(0, 20), (66, 20)]);
     let title = row(&buf, 20);
     assert!(
       title.starts_with("╭─ Codex · Pro ─") && title.contains(" 0 running · 0 idle "),
@@ -1422,7 +1428,7 @@ mod tests {
     assert!(title.contains("╭─ Claude · Max 5x ─"), "{title}");
     let labels = row(&buf, 21);
     assert!(labels.contains("agents running") && labels.contains("5h · no data"), "{labels}");
-    assert!(row(&buf, 25).contains("0 out"));
+    assert!(row(&buf, 25).contains("0 in all"));
     assert!(app.agents_shown.load(Ordering::Relaxed));
   }
 
@@ -1440,18 +1446,19 @@ mod tests {
 
     // every reading in the panel's order, units in the labels and three digits at most
     let tiles: Vec<_> =
-      app.number_tiles(true).into_iter().map(|tile| (tile.label, tile.value, tile.color)).collect();
+      app.number_tiles().into_iter().map(|tile| (tile.label, tile.value, tile.color)).collect();
     use ratatui::style::Color;
     let (green, yellow, text) = (Color::Green, Color::Yellow, theme::TEXT);
     let expected = [
       ("CPU %", "50", green),
-      ("mem pressure %", "70", yellow),
       ("CPU °C", "45", green),
+      ("power W", "12.0", text),
+      ("mem pressure %", "70", yellow),
       ("SSD °C", "34", green),
+      ("fan krpm", "1.2", green),
       ("net ↓ Mbps", "9.92", text),
       ("net ↑ Mbps", "0.02", text),
       ("disk MB/s", "205", text),
-      ("fan krpm", "1.2", green),
     ];
     let expected = expected.map(|(label, value, color)| (label.into(), value.into(), color));
     assert_eq!(tiles, expected);
@@ -1466,22 +1473,37 @@ mod tests {
     assert_eq!(plan.proc.map(|r| r.width), Some(48));
     let panel = |y| row(&buf, y).chars().skip(48).collect::<String>();
     assert!(panel(numbers.y).starts_with("╭─ now ─"), "{}", panel(numbers.y));
+    // two rows of tiles of 17 and 18 cells: the disk, last, is left out
     let rows = [1, 6, 9].map(|dy| panel(numbers.y + dy));
     assert_eq!(
       rows,
       [
-        "│ CPU %            mem pressure %    CPU °C           SSD °C           │",
-        "│ net ↓ Mbps       net ↑ Mbps        disk MB/s        fan krpm         │",
-        // tiles of 17 and 18 cells: rates in three digits (`9.92`) with a blank of 4 cells after
-        "│ ▀▀▀ ▀ ▀▀▀ ▀▀▀    ▀▀▀ ▀ ▀▀▀ ▀▀▀     ▀▀▀ ▀▀▀ ▀▀▀      ▀▀▀ ▀ ▀▀▀        │",
+        "│ CPU %            CPU °C            power W          mem pressure %   │",
+        "│ SSD °C           fan krpm          net ↓ Mbps       net ↑ Mbps       │",
+        "│ ▀▀▀   ▀          ▀▀▀ ▀ ▀▀▀         ▀▀▀ ▀ ▀▀▀ ▀▀▀    ▀▀▀ ▀ ▀▀▀ ▀▀▀    │",
       ]
     );
-    let values = app.number_tiles(false).into_iter().skip(4).take(3).map(|tile| tile.value);
-    assert_eq!(values.collect::<Vec<_>>(), ["9.9", "0.0", "205"]);
     // the wall's process list: NAME, CPU%, MEM and GPU%
     let header = row(&buf, plan.proc.expect("process box").y + 1);
     assert!(header.starts_with("│ NAME ") && header.contains("CPU%"), "{header}");
     assert!(!["PID", "USER", "TIME", "POWER"].iter().any(|c| header.contains(c)), "{header}");
+
+    // the wall without the power row (`w`) and 15 process rows: three rows of three tiles
+    assert!(app.handle_key(key('w')).is_continue());
+    assert_eq!(file.saved()["show_power"], false);
+    app.cfg.proc_rows = 15;
+    let buf = render_buffer(&mut app, 120, 32);
+    let numbers = app.layout(buf.area).numbers.expect("numbers panel");
+    assert_eq!((numbers.y, numbers.height), (14, 18));
+    let panel = |y| row(&buf, y).chars().skip(48).collect::<String>();
+    assert_eq!(
+      [1, 6, 11].map(|dy| panel(numbers.y + dy)),
+      [
+        "│ CPU %                  CPU °C                 power W                │",
+        "│ mem pressure %         SSD °C                 fan krpm               │",
+        "│ net ↓ Mbps             net ↑ Mbps             disk MB/s              │",
+      ]
+    );
 
     // off again: the process list takes the whole width
     assert!(app.handle_key(key('n')).is_continue());

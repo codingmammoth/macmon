@@ -114,7 +114,8 @@ fn tiles(report: &Report, now: i64) -> Vec<Tile> {
       continue;
     }
     let used = f64::from(limit.used_at(now)) / 100.0;
-    let label = format!("{} · {}", limit.label(), clock(limit.resets_at, now));
+    // `week Thu 09:59`: 14 cells, the width of a tile of seven in 120 columns
+    let label = format!("{} {}", limit.label(), clock(limit.resets_at, now));
     let (value, color) = (format!("{:.0}%", used * 100.0), theme::pace(limit.pace_at(now)));
     tiles.push(Tile { label, value, color, under: Under::Gauge(used) });
   }
@@ -124,14 +125,20 @@ fn tiles(report: &Report, now: i64) -> Vec<Tile> {
       tiles.push(unknown(format!("{window} · no data"), Under::Gauge(0.0)));
     }
   }
+  // the output, as the total is mostly cached input read again on every turn
   tiles.push(if report.stale {
-    unknown("tokens today".into(), Under::Text(String::new()))
+    unknown("output today".into(), Under::Text(String::new()))
   } else {
-    let out = Under::Text(format!("{} out", count(report.tokens.output)));
-    let value = short(report.tokens.total);
-    Tile { label: "tokens today".into(), value, color: theme::TEXT, under: out }
+    let all = Under::Text(format!("{} in all", count(report.tokens.total)));
+    let value = short(report.tokens.output);
+    Tile { label: "output today".into(), value, color: theme::TEXT, under: all }
   });
   tiles
+}
+
+/// Tiles of the big view of `report`, for its share of the width.
+pub(super) fn tile_count(report: &Report) -> u16 {
+  tiles(report, 0).len() as u16
 }
 
 /// Draws `tiles` side by side in `area`, each with a blank cell on both sides.
@@ -369,7 +376,7 @@ mod tests {
     let windows = [("5h · no data", "?"), ("week · no data", "?")];
     assert_eq!(
       tiles,
-      [[("agents running", "?")].as_slice(), &windows, &[("tokens today", "?")]].concat()
+      [[("agents running", "?")].as_slice(), &windows, &[("output today", "?")]].concat()
     );
     assert_eq!(text(&report, 80), ["helper not running · start it with `macmon agents`"]);
   }

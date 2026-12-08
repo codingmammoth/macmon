@@ -28,7 +28,7 @@ const BORDER_TEXT_MIN: u16 = 8;
 /// Least full height of a power graph (mW), so an idle 0.05 W doesn't fill its box.
 const POWER_FLOOR_MW: u64 = 2000;
 /// The same for the total power box: the whole Mac draws a few watts even at rest.
-const TOTAL_FLOOR_MW: u64 = 5000;
+pub(super) const TOTAL_FLOOR_MW: u64 = 5000;
 
 /// CPU and GPU temperature (°C) where the load gradient turns yellow; red 10 °C above.
 pub(super) const CHIP_WARM: f32 = 70.0;
@@ -545,13 +545,19 @@ impl App {
 
   /// `Total 12.00W (12.00, 12.00)`, the whole system, or `Power 6.60W (6.60, 6.60)`, CPU + GPU +
   /// ANE, without the system power sensor. The fans go on its bottom border (`render_metrics_box`).
-  fn total_power_box(&self) -> MetricBox<'_> {
-    // the newest sample, not the smoothed `top_value`, so the box switches as soon as it reads 0
-    let metric = if self.sys_power.items.first().is_some_and(|&mw| mw > 0) {
-      self.power_box("Total", &self.sys_power, None)
+  /// The system power with its name, or the chip's without the system sensor: by the newest
+  /// sample, not the smoothed `top_value`, so it switches as soon as it reads 0.
+  pub(super) fn total_power(&self) -> (&'static str, &PowerStore) {
+    if self.sys_power.items.first().is_some_and(|&mw| mw > 0) {
+      ("Total", &self.sys_power)
     } else {
-      self.power_box("Power", &self.chip_power, None)
-    };
+      ("Power", &self.chip_power)
+    }
+  }
+
+  fn total_power_box(&self) -> MetricBox<'_> {
+    let (label, store) = self.total_power();
+    let metric = self.power_box(label, store, None);
 
     MetricBox { scale: Scale::Power { floor: TOTAL_FLOOR_MW }, ..metric }
   }

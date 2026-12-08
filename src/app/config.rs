@@ -88,9 +88,13 @@ pub struct Config {
   #[serde_inline_default(false)]
   pub show_agents: bool,
 
-  /// Big numbers in the right third of the process box (`n`), in windows wide enough.
+  /// Big numbers in the right three fifths of the process box (`n`), in windows wide enough.
   #[serde_inline_default(true)]
   pub show_numbers: bool,
+
+  /// The row of power boxes under the usage graphs (`w`).
+  #[serde_inline_default(true)]
+  pub show_power: bool,
 
   /// Interval from `-i` for this run only: used instead of the saved one, never saved. `-` / `+`
   /// replace both.
@@ -227,6 +231,11 @@ impl Config {
 
   pub fn toggle_numbers(&mut self) {
     self.show_numbers = !self.show_numbers;
+    self.save();
+  }
+
+  pub fn toggle_power(&mut self) {
+    self.show_power = !self.show_power;
     self.save();
   }
 
