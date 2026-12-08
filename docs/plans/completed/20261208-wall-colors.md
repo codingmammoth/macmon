@@ -49,10 +49,10 @@ Compatibility: no change to JSON, Prometheus, the library API or the config. The
 - [x] Panel: half the box, tiles of 14, the narrow dot, Mbps, memory pressure and disk tiles
 - [x] Process list: the new drop order
 - [x] Help and readme
-- [ ] By hand: the wall at 120×32 in foot
+- [x] By hand: the wall at 120×32 in foot
 
 ## Result
 
 One PR, #12, of 52 production lines on top of #10.
 
-By hand on the Mac mini M1 with macOS 27.2: the build with the wall's settings at 120×32 in GNU screen shows NAME, CPU%, MEM and GPU% beside two rows of four tiles. On the wall, at half of the box, the rates `0.16`, `0.08` and `0.07` ran together, which led to three fifths; `macmon pipe` read a memory pressure of 70% at the warning level and 115 MB/s read and 90 MB/s written while Xcode and the Simulator ran. Not by hand: a red AI pace, a critical memory pressure and traffic in Gbps.
+By hand on the Mac mini M1 with macOS 27.2: the build with the wall's settings at 120×32 in GNU screen shows NAME, CPU%, MEM and GPU% beside two rows of four tiles. On the wall, at half of the box, the rates `0.16`, `0.08` and `0.07` ran together, which led to three fifths. At three fifths the wall shows `0.13`, `0.10` and `0.05` with room between them, Claude's 5h at 65% in yellow by its pace, the rest green, and the list's NAME, CPU%, MEM and GPU%; `macmon pipe` read a memory pressure of 70% at the warning level and 115 MB/s read and 90 MB/s written while Xcode and the Simulator ran. Not by hand: a red AI pace, a critical memory pressure and traffic in Gbps.
