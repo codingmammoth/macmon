@@ -140,15 +140,14 @@ pub(super) fn tile_count(report: &Report) -> u16 {
   tiles(report, 0).len() as u16
 }
 
-/// Draws `tiles` side by side in `area`, each with a blank cell on both sides.
-fn render_tiles(buf: &mut Buffer, area: Rect, tiles: &[Tile]) {
-  let count = tiles.len().max(1) as u32;
-  for (i, tile) in tiles.iter().enumerate() {
-    let edge = |i: u32| area.x + (u32::from(area.width) * i / count) as u16;
-    let (x, right) = (edge(i as u32) + 1, edge(i as u32 + 1).saturating_sub(1));
-    let width = right.saturating_sub(x);
-    render_tile(buf, Rect { x, width, height: BIG_ROWS, ..area }, tile);
-  }
+/// Areas of `count` tiles side by side in `area`, each with a blank cell on both sides.
+fn tile_areas(area: Rect, count: usize) -> Vec<Rect> {
+  let count = count.max(1) as u32;
+  let edge = |i: u32| area.x + (u32::from(area.width) * i / count) as u16;
+  let areas = (0..count).map(|i| (edge(i) + 1, edge(i + 1).saturating_sub(1)));
+  areas
+    .map(|(x, right)| Rect { x, width: right.saturating_sub(x), height: BIG_ROWS, ..area })
+    .collect()
 }
 
 /// Draws `tile` in `area`: its label, its value in big digits and the line under them.
@@ -228,14 +227,16 @@ pub(super) fn render(f: &mut Frame, area: Rect, report: &Report, now: i64) {
   // the tokens go first when the digits don't fit
   let mut tiles = tiles(report, now);
   let fits = |tiles: &[Tile]| {
-    let width = usize::from(inner.width) / tiles.len() - 2;
-    tiles.iter().all(|tile| big_width(&tile.value) <= width && width >= 10)
+    let mut areas = tiles.iter().zip(tile_areas(inner, tiles.len()));
+    areas.all(|(tile, area)| big_width(&tile.value) <= usize::from(area.width) && area.width >= 10)
   };
   if !fits(&tiles) {
     tiles.pop();
   }
   if inner.height >= BIG_ROWS && fits(&tiles) {
-    render_tiles(f.buffer_mut(), inner, &tiles);
+    for (tile, area) in tiles.iter().zip(tile_areas(inner, tiles.len())) {
+      render_tile(f.buffer_mut(), area, tile);
+    }
     return;
   }
 
@@ -364,6 +365,29 @@ mod tests {
     // none: one row says so
     report.agents.clear();
     assert_eq!(text(&report, 80)[1], "no agents");
+  }
+
+  #[test]
+  fn a_tile_takes_the_width_it_gets() {
+    use ratatui::Terminal;
+    use ratatui::backend::TestBackend;
+    // Claude on the wall: 4 tiles in 69 columns, of 14 and 15 cells; `295M` takes 15
+    let report = Report {
+      tool: "Claude",
+      agents: vec![agent("Fix the build", true, 9_700)],
+      tokens: Tokens { total: 295_000_000, output: 1_200_000 },
+      limits: [300, 10080]
+        .map(|window_min| Limit { window_min, used_pct: 74.0, resets_at: 20_000 })
+        .to_vec(),
+      limits_at: Some(9_000),
+      ..Report::default()
+    };
+    let mut term = Terminal::new(TestBackend::new(69, 7)).unwrap();
+    term.draw(|f| super::render(f, f.area(), &report, 10_000)).unwrap();
+    let buf = term.backend().buffer();
+    let labels: String = (0..69).map(|x| buf[(x, 1)].symbol()).collect();
+    assert!(labels.contains(" week ") && labels.contains(" tokens today "), "{labels}");
+    assert_eq!(big_width("295M"), 15);
   }
 
   #[test]
