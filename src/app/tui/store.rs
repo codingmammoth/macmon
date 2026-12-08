@@ -193,6 +193,21 @@ impl TempStore {
   }
 }
 
+/// Recent values of a rate (newest first) for its graph; empty without a source.
+#[derive(Debug, Default)]
+pub(super) struct RateStore {
+  pub(super) items: Vec<u64>,
+}
+
+impl RateStore {
+  pub(super) fn push(&mut self, value: Option<u64>) {
+    if let Some(value) = value {
+      self.items.insert(0, value);
+      self.items.truncate(HISTORY_LEN);
+    }
+  }
+}
+
 #[derive(Debug, Default)]
 pub(super) struct FanStore {
   items: Vec<FanMetric>,
@@ -201,6 +216,11 @@ pub(super) struct FanStore {
 impl FanStore {
   pub(super) fn push(&mut self, value: Vec<FanMetric>) {
     self.items = value;
+  }
+
+  /// The fan that spins fastest, if there is one.
+  pub(super) fn fastest(&self) -> Option<&FanMetric> {
+    self.items.iter().max_by_key(|fan| fan.rpm)
   }
 
   /// `1200 rpm`, `1200/1300 rpm` with several fans, `fans off` when none spins; empty without

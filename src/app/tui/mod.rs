@@ -6,6 +6,7 @@ mod help;
 mod info;
 mod kill;
 mod layout;
+mod numbers;
 mod proc_view;
 mod store;
 mod theme;
@@ -30,7 +31,9 @@ use ratatui::crossterm::event::{
 };
 use ratatui::crossterm::{ExecutableCommand, cursor, terminal};
 use ratatui::prelude::*;
-use store::{CpuClusters, FanStore, FreqSample, FreqStore, MemoryStore, PowerStore, TempStore};
+use store::{
+  CpuClusters, FanStore, FreqSample, FreqStore, MemoryStore, PowerStore, RateStore, TempStore,
+};
 
 use crate::agents::{self, Report, unix_secs};
 use crate::config::{Config, TUI_MIN_MS};
@@ -389,7 +392,12 @@ pub struct App {
 
   cpu_temp: TempStore,
   gpu_temp: TempStore,
+  ssd_temp: TempStore,
   fans: FanStore,
+  /// All CPU cores together, and the network rates, for the numbers panel.
+  cpu: FreqStore,
+  net_in: RateStore,
+  net_out: RateStore,
 
   /// CPU clusters, lowest tier first (E / P on M1–M4, E / S on M5, P / S on M5 Pro/Max, E / P / S
   /// on M6).
@@ -443,7 +451,11 @@ impl App {
 
     self.cpu_temp.push(data.temp.cpu_temp_avg);
     self.gpu_temp.push(data.temp.gpu_temp_avg);
+    self.ssd_temp.push(data.temp.ssd_temp_avg);
     self.fans.push(data.fans);
+    self.cpu.push(FreqSample::new(0, data.cpu_scaled_ratio, data.cpu_active_ratio));
+    self.net_in.push(data.net_in);
+    self.net_out.push(data.net_out);
 
     self.mem.push(data.memory);
   }
@@ -572,6 +584,7 @@ impl App {
       KeyCode::Char('p') if self.procs_fit => self.cfg.toggle_procs(),
       KeyCode::Char('v') => self.cfg.toggle_view_type(),
       KeyCode::Char('a') => self.cfg.toggle_agents(),
+      KeyCode::Char('n') => self.cfg.toggle_numbers(),
       // the last `Char` arm: it takes every character left while the list is on screen
       KeyCode::Char(c) if self.procs_visible() => match (c, self.proc_view.selected()) {
         ('i', Some(proc)) if !self.proc_view.exited(proc) => {
@@ -632,7 +645,11 @@ impl App {
     } else {
       vec![]
     };
-    compute_layout(area, procs, self.cfg.proc_rows, &panels, clusters, !self.soc.vm)
+    let mut plan = compute_layout(area, procs, self.cfg.proc_rows, &panels, clusters, !self.soc.vm);
+    if self.cfg.show_numbers {
+      plan.split_numbers();
+    }
+    plan
   }
 
   /// Layout of a frame for the window `area`, with the state that follows the window updated
@@ -653,6 +670,9 @@ impl App {
     let now = unix_secs(SystemTime::now());
     for (report, &area) in self.agents.iter().zip(&plan.panels) {
       agent_panels::render(f, area, report, now);
+    }
+    if let Some(r) = plan.numbers {
+      self.render_numbers(f, r);
     }
     if let Some(r) = plan.proc {
       self.render_proc_box(f, r);
@@ -766,7 +786,11 @@ mod tests {
 
   fn test_metrics() -> Metrics {
     Metrics {
-      temp: TempMetrics { cpu_temp_avg: Some(45.0), gpu_temp_avg: Some(40.0) },
+      temp: TempMetrics {
+        cpu_temp_avg: Some(45.0),
+        gpu_temp_avg: Some(40.0),
+        ssd_temp_avg: Some(34.0),
+      },
       memory: MemMetrics {
         ram_total: 36 << 30,
         ram_usage: 20 << 30,
@@ -788,9 +812,17 @@ mod tests {
     }
   }
 
+  /// The default settings without the numbers panel, which takes the right third of the process
+  /// box in the wide windows most tests draw.
+  fn test_cfg() -> Config {
+    let mut cfg = Config::default();
+    cfg.show_numbers = false;
+    cfg
+  }
+
   /// App for `test_soc` with a few samples of `test_metrics` changed by `edit`.
   fn test_app_with(edit: impl Fn(&mut Metrics)) -> App {
-    let mut app = App::from_parts(test_soc(), Config::default());
+    let mut app = App::from_parts(test_soc(), test_cfg());
     for _ in 0..3 {
       let mut metrics = test_metrics();
       edit(&mut metrics);
@@ -805,7 +837,9 @@ mod tests {
 
   /// `test_app` saving its settings to `file`.
   fn saving_app(file: &TempConfig) -> App {
-    App { cfg: Config::load_from(Some(file.path())), ..test_app() }
+    let mut cfg = Config::load_from(Some(file.path()));
+    cfg.show_numbers = false;
+    App { cfg, ..test_app() }
   }
 
   fn render_buffer(app: &mut App, width: u16, height: u16) -> Buffer {
@@ -929,7 +963,7 @@ mod tests {
       gpu_cores: 20,
       ..Default::default()
     };
-    let mut cfg = Config::default();
+    let mut cfg = test_cfg();
     cfg.proc_sort = ProcSort::Power;
     let mut app = App::from_parts(soc, cfg);
     let mut seed = 7u32;
@@ -943,8 +977,11 @@ mod tests {
       let pc = (0.6 + 0.25 * (t / 9.0).sin() + 0.2 * noise()).clamp(0.05, 0.98);
       let g = (0.55 + 0.3 * (t / 13.0).cos() + 0.15 * noise()).clamp(0.05, 0.98);
       let mut m = test_metrics();
-      m.temp =
-        TempMetrics { cpu_temp_avg: Some(48.0 + 30.0 * pc), gpu_temp_avg: Some(42.0 + 25.0 * g) };
+      m.temp = TempMetrics {
+        cpu_temp_avg: Some(48.0 + 30.0 * pc),
+        gpu_temp_avg: Some(42.0 + 25.0 * g),
+        ssd_temp_avg: Some(38.0),
+      };
       m.memory = MemMetrics {
         ram_total: 48 << 30,
         ram_usage: ((28.0 + 6.0 * (t / 40.0).sin()) * (1u64 << 30) as f32) as u64,
@@ -1388,6 +1425,51 @@ mod tests {
   }
 
   #[test]
+  fn n_shows_big_numbers_beside_the_processes() {
+    let file = TempConfig::new("n_shows_big_numbers_beside_the_processes");
+    let mut app = with_procs(saving_app(&file), varied_procs());
+    let mut metrics = test_metrics();
+    (metrics.cpu_scaled_ratio, metrics.net_in, metrics.net_out) =
+      (0.5, Some(1_240_000), Some(2_400));
+    app.update_metrics(metrics);
+    app.cfg.proc_rows = 10;
+
+    // every reading in the panel's order, units in the labels and three digits at most
+    let tiles: Vec<_> =
+      app.number_tiles().into_iter().map(|tile| (tile.label, tile.value)).collect();
+    let expected = [
+      ("CPU %", "50"),
+      ("CPU °C", "45"),
+      ("SSD °C", "34"),
+      ("net ↓ MB/s", "1.2"),
+      ("net ↑ kB/s", "2"),
+      ("fan krpm", "1.2"),
+      ("GPU °C", "40"),
+    ];
+    assert_eq!(tiles, expected.map(|(label, value)| (label.to_string(), value.to_string())));
+
+    // the wall, 120x32: the right third of the 13-row process box, two rows of three tiles
+    assert!(app.handle_key(key('n')).is_continue());
+    assert_eq!(file.saved()["show_numbers"], true);
+    let buf = render_buffer(&mut app, 120, 32);
+    let plan = app.layout(buf.area);
+    let numbers = plan.numbers.expect("numbers panel");
+    assert_eq!((numbers.x, numbers.width, numbers.height), (80, 40, 13));
+    assert_eq!(plan.proc.map(|r| r.width), Some(80));
+    let panel = |y| row(&buf, y).chars().skip(80).collect::<String>();
+    assert!(panel(numbers.y).starts_with("╭─ now ─"), "{}", panel(numbers.y));
+    assert_eq!(panel(numbers.y + 1), "│ CPU %       CPU °C       SSD °C      │");
+    assert_eq!(panel(numbers.y + 6), "│ net ↓ MB/s  net ↑ kB/s   fan krpm    │");
+    assert!(!screen_text(&buf).contains("GPU °C"));
+
+    // off again: the process list takes the whole width
+    assert!(app.handle_key(key('n')).is_continue());
+    assert_eq!(file.saved()["show_numbers"], false);
+    let plan = app.layout(buf.area);
+    assert_eq!((plan.numbers, plan.proc.map(|r| r.width)), (None, Some(120)));
+  }
+
+  #[test]
   fn a_row_cap_shows_the_top_processes_under_taller_graphs() {
     let mut app = hundred_procs_app();
     app.cfg.proc_rows = 5;
@@ -1588,7 +1670,7 @@ mod tests {
       gpu_cores: 12,
       ..Default::default()
     };
-    let mut app = App::from_parts(soc, Config::default());
+    let mut app = App::from_parts(soc, test_cfg());
     let cpu_tiers = vec![
       cpu_tier("E", 2940, 0.71, 0.71),
       cpu_tier("P", 2394, 0.25, 0.25),
@@ -1615,7 +1697,7 @@ mod tests {
       vm: true,
       ..Default::default()
     };
-    let mut app = App::from_parts(soc, Config::default());
+    let mut app = App::from_parts(soc, test_cfg());
     let metrics = Metrics { cpu_tiers: vec![cpu_tier("_", 0, 0.63, 0.63)], ..Default::default() };
     app.update_metrics(Metrics { memory: test_metrics().memory, ..metrics });
     // own processes have an energy counter, but it does not move in a VM; launchd has none
@@ -1648,7 +1730,7 @@ mod tests {
     // processes sampled before the first metrics sample: the chip already tells a VM
     for (vm, boxes, power, note) in [(false, 8, "1.50W", true), (true, 4, "-", false)] {
       let soc = SocInfo { vm, ..test_soc() };
-      let app = &mut with_procs(App::from_parts(soc, Config::default()), varied_procs());
+      let app = &mut with_procs(App::from_parts(soc, test_cfg()), varied_procs());
       let buf = render_buffer(app, 200, 50);
       assert_eq!(app.layout(buf.area).boxes.len(), boxes, "vm {vm}");
       let words = proc_row(&buf, 2).split_whitespace().map(str::to_string).collect::<Vec<_>>();

@@ -86,6 +86,8 @@ pub struct TempMetrics {
   pub cpu_temp_avg: Option<f32>,
   /// Average GPU temperature in Celsius, or None when unavailable.
   pub gpu_temp_avg: Option<f32>,
+  /// Average SSD (NAND) temperature in Celsius, or None when unavailable.
+  pub ssd_temp_avg: Option<f32>,
 }
 
 /// Memory and swap usage.
@@ -155,6 +157,7 @@ struct SmcSensors {
   gpu_keys: Vec<String>,
   fan_keys: Vec<String>,
   ram_keys: Vec<String>,
+  ssd_keys: Vec<String>,
 }
 
 /// A complete metrics snapshot returned by [`Sampler`].
@@ -585,6 +588,7 @@ fn init_smc() -> WithError<SmcSensors> {
   let mut gpu_sensors = Vec::new();
   let mut fan_sensors = Vec::new();
   let mut ram_keys = Vec::new();
+  let mut ssd_keys = Vec::new();
 
   let names = smc.read_all_keys().unwrap_or(vec![]);
   for name in &names {
@@ -595,6 +599,12 @@ fn init_smc() -> WithError<SmcSensors> {
 
     if fallback::is_ram_key(name) {
       ram_keys.push(name.clone());
+      continue;
+    }
+
+    // the SSD, as `NAND CH0 temp` of IOHID: both follow disk writes, not CPU load
+    if name == "TH0x" {
+      ssd_keys.push(name.clone());
       continue;
     }
 
@@ -628,7 +638,7 @@ fn init_smc() -> WithError<SmcSensors> {
 
   // println!("{} {}", cpu_sensors.len(), gpu_sensors.len());
   let (cpu_keys, gpu_keys, fan_keys) = (cpu_sensors, gpu_sensors, fan_sensors);
-  Ok(SmcSensors { smc: Some(smc), cpu_keys, gpu_keys, fan_keys, ram_keys })
+  Ok(SmcSensors { smc: Some(smc), cpu_keys, gpu_keys, fan_keys, ram_keys, ssd_keys })
 }
 
 // MARK: Sampler
@@ -656,6 +666,7 @@ pub struct Sampler {
   smc_gpu_keys: Vec<String>,
   smc_fan_keys: Vec<String>,
   smc_ram_keys: Vec<String>,
+  smc_ssd_keys: Vec<String>,
   /// macOS 27+, where `Energy Model` can freeze and catch up in one sample.
   em_freezes: bool,
   battery: bool,
@@ -699,6 +710,7 @@ impl Sampler {
       smc_gpu_keys: smc_sensors.gpu_keys,
       smc_fan_keys: smc_sensors.fan_keys,
       smc_ram_keys: smc_sensors.ram_keys,
+      smc_ssd_keys: smc_sensors.ssd_keys,
       em_freezes,
       battery: has_battery(),
     };
@@ -730,11 +742,14 @@ impl Sampler {
       self.smc_cpu_keys.iter().filter_map(|x| smc.read_float_val(x).ok()).collect();
     let gpu_metrics: Vec<f32> =
       self.smc_gpu_keys.iter().filter_map(|x| smc.read_float_val(x).ok()).collect();
+    let ssd_metrics: Vec<f32> =
+      self.smc_ssd_keys.iter().filter_map(|x| smc.read_float_val(x).ok()).collect();
 
     let cpu_temp_avg = temperature_average(&cpu_metrics);
     let gpu_temp_avg = temperature_average(&gpu_metrics);
+    let ssd_temp_avg = temperature_average(&ssd_metrics);
 
-    Ok(TempMetrics { cpu_temp_avg, gpu_temp_avg })
+    Ok(TempMetrics { cpu_temp_avg, gpu_temp_avg, ssd_temp_avg })
   }
 
   fn get_temp_hid(&mut self) -> WithError<TempMetrics> {
@@ -742,6 +757,7 @@ impl Sampler {
 
     let mut cpu_values = Vec::new();
     let mut gpu_values = Vec::new();
+    let mut ssd_values = Vec::new();
 
     for (name, value) in &metrics {
       if name.starts_with("pACC MTR Temp Sensor") || name.starts_with("eACC MTR Temp Sensor") {
@@ -755,12 +771,17 @@ impl Sampler {
         gpu_values.push(*value);
         continue;
       }
+
+      if name.starts_with("NAND CH") {
+        ssd_values.push(*value);
+      }
     }
 
     let cpu_temp_avg = temperature_average(&cpu_values);
     let gpu_temp_avg = temperature_average(&gpu_values);
+    let ssd_temp_avg = temperature_average(&ssd_values);
 
-    Ok(TempMetrics { cpu_temp_avg, gpu_temp_avg })
+    Ok(TempMetrics { cpu_temp_avg, gpu_temp_avg, ssd_temp_avg })
   }
 
   fn get_temp(&mut self) -> WithError<TempMetrics> {
@@ -1176,6 +1197,7 @@ mod tests {
       smc_gpu_keys: vec![],
       smc_fan_keys: vec![],
       smc_ram_keys: vec![],
+      smc_ssd_keys: vec![],
       em_freezes: false,
       battery: false,
     }
@@ -1295,9 +1317,13 @@ mod tests {
 
   #[test]
   fn unavailable_temperature_is_json_null() {
-    let metrics = TempMetrics { cpu_temp_avg: Some(45.0), gpu_temp_avg: None };
+    let metrics =
+      TempMetrics { cpu_temp_avg: Some(45.0), ssd_temp_avg: Some(34.0), ..Default::default() };
     let value = serde_json::to_value(metrics).unwrap();
-    assert_eq!(value["cpu_temp_avg"], 45.0);
+    assert_eq!(
+      (value["cpu_temp_avg"].clone(), value["ssd_temp_avg"].clone()),
+      (45.0.into(), 34.0.into())
+    );
     assert!(value["gpu_temp_avg"].is_null());
   }
 
