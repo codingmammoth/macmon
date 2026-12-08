@@ -14,7 +14,8 @@ The wall reads its numbers from across the room, but the row of power boxes unde
 ### Numbers panel (`now`)
 
 - A `power W` tile: the total power (the system's when macOS reports it, else the chip's), smoothed like the power boxes, in three digits (`0.12`, `12.5`, `125`, then kW), over its graph scaled to its peak but at least 5 W. Left out without a reading.
-- In this order: `CPU %`, `CPU °C`, `power W`, `mem pressure %`, `SSD °C`, `fan krpm`, `net ↓ Mbps`, `net ↑ Mbps`, `disk MB/s`.
+- In this order, three to a row on the wall: the load (`CPU %`, `mem pressure %`, `power W`), the temperatures and the fan (`CPU °C`, `SSD °C`, `fan krpm`), the traffic (`net ↓ Mbps`, `net ↑ Mbps`, `disk MB/s`).
+- Under the agent panels side by side, the panel starts at the edge between them, so the process box lines up with the Codex panel above it: 51 of 120 columns on the wall. Three fifths as before without the panels, or when the edge would leave the list or the panel under 40 columns.
 - Tiles of at least 16 cells, in as few columns as hold them all; the last tiles are left out when they don't fit. At 120×32: with `"proc_rows": 15` and no power row, three rows of three; with two rows, four columns of 17 and 18 cells, without `disk MB/s`.
 - Three digits always, as tiles are 16 cells or more.
 
@@ -34,6 +35,7 @@ Compatibility: a new config field, `show_power`, read as `true` when it's missin
 - Output tokens big and the total small: the total grows with every cache read and says little about the work.
 - `X/X running` stays as it is.
 - Weighted widths only for panels side by side; stacked panels keep the full width.
+- One edge for the panels and the process box rather than three fifths under a split of three sevenths: the two boxes on the left line up, and the list gets 3 more columns of NAME.
 
 ## Checklist
 
@@ -41,10 +43,11 @@ Compatibility: a new config field, `show_power`, read as `true` when it's missin
 - [x] The `power W` tile, the order, tiles of at least 16
 - [x] Agent panels: output tokens, widths by tiles, shorter limit labels
 - [x] Help and readme
+- [x] The load, temperatures and traffic in rows; the process box lined up with the panel above
 - [x] By hand: the wall at 120×32 in foot with `"show_power": false, "proc_rows": 15`
 
 ## Result
 
-One PR, #14, of 59 production lines on top of #12.
+One PR, #14, of 67 production lines on top of #12.
 
 By hand on the Mac mini M1 with macOS 27.2, on the wall at 120×32 in foot with `{"show_agents": true, "proc_rows": 15, "show_power": false}`: the top boxes in 7 rows; Codex at 0/0, week 35% and 2.9k output over 3.5M in all; Claude at 1/3, 5h 69%, week 17% and 1.1M output over 289M in all, all four tiles whole; 15 process rows beside three rows of three numbers, with 2.98 W from the system power that this Mac reports. Not by hand: a Mac without a system power reading, where the chip's is shown, and power in kW.

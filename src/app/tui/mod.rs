@@ -1451,9 +1451,9 @@ mod tests {
     let (green, yellow, text) = (Color::Green, Color::Yellow, theme::TEXT);
     let expected = [
       ("CPU %", "50", green),
-      ("CPU °C", "45", green),
-      ("power W", "12.0", text),
       ("mem pressure %", "70", yellow),
+      ("power W", "12.0", text),
+      ("CPU °C", "45", green),
       ("SSD °C", "34", green),
       ("fan krpm", "1.2", green),
       ("net ↓ Mbps", "9.92", text),
@@ -1478,7 +1478,7 @@ mod tests {
     assert_eq!(
       rows,
       [
-        "│ CPU %            CPU °C            power W          mem pressure %   │",
+        "│ CPU %            mem pressure %    power W          CPU °C           │",
         "│ SSD °C           fan krpm          net ↓ Mbps       net ↑ Mbps       │",
         "│ ▀▀▀   ▀          ▀▀▀ ▀ ▀▀▀         ▀▀▀ ▀ ▀▀▀ ▀▀▀    ▀▀▀ ▀ ▀▀▀ ▀▀▀    │",
       ]
@@ -1499,8 +1499,8 @@ mod tests {
     assert_eq!(
       [1, 6, 11].map(|dy| panel(numbers.y + dy)),
       [
-        "│ CPU %                  CPU °C                 power W                │",
-        "│ mem pressure %         SSD °C                 fan krpm               │",
+        "│ CPU %                  mem pressure %         power W                │",
+        "│ CPU °C                 SSD °C                 fan krpm               │",
         "│ net ↓ Mbps             net ↑ Mbps             disk MB/s              │",
       ]
     );

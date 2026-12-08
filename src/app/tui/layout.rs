@@ -57,7 +57,7 @@ pub(super) struct LayoutPlan {
   /// Agent panels, borders included, in the order of their wanted heights; the ones without room
   /// are left out.
   pub(super) panels: Vec<Rect>,
-  /// Numbers panel, borders included: the right three fifths of the process box.
+  /// Numbers panel, borders included: the right of the process box.
   pub(super) numbers: Option<Rect>,
 }
 
@@ -71,11 +71,19 @@ impl LayoutPlan {
     }
   }
 
-  /// Gives the right three fifths of the process box to the numbers panel, when the list keeps
-  /// `PROC_BESIDE_NUMBERS` and the panel a row of tiles (`NUMBERS_MIN_HEIGHT`).
+  /// Gives the right of the process box to the numbers panel, when the list keeps
+  /// `PROC_BESIDE_NUMBERS` and the panel a row of tiles (`NUMBERS_MIN_HEIGHT`): from the edge
+  /// between the agent panels side by side above it when both sides keep `PROC_BESIDE_NUMBERS`,
+  /// else three fifths.
   pub(super) fn split_numbers(&mut self) {
     let Some(proc) = &mut self.proc else { return };
-    let width = (u32::from(proc.width) * 3 / 5) as u16;
+    let aligned = match self.panels[..] {
+      [first, .., last] if first.y == last.y => proc.right().checked_sub(first.right()),
+      _ => None,
+    };
+    let fits = PROC_BESIDE_NUMBERS..=proc.width.saturating_sub(PROC_BESIDE_NUMBERS);
+    let width = aligned.filter(|width| fits.contains(width));
+    let width = width.unwrap_or((u32::from(proc.width) * 3 / 5) as u16);
     if proc.width - width >= PROC_BESIDE_NUMBERS && proc.height >= NUMBERS_MIN_HEIGHT {
       proc.width -= width;
       self.numbers = Some(Rect { x: proc.right(), width, ..*proc });
@@ -322,13 +330,26 @@ mod tests {
   }
 
   #[test]
-  fn numbers_take_three_fifths_of_the_process_box() {
+  fn numbers_take_three_fifths_of_the_process_box_or_line_up_with_the_panels() {
     // the wall: 120x32, Codex and Claude panels and a cap of 10 process rows
-    let mut plan = compute_layout(Rect::new(0, 0, 120, 32), true, 10, &[7, 7], 2, true);
+    let mut plan = compute_layout(Rect::new(0, 0, 120, 32), true, 10, &[], 2, true);
     let proc = plan.proc.expect("process box");
     plan.split_numbers();
     assert_eq!(plan.proc, Some(Rect { width: 48, ..proc }));
     assert_eq!(plan.numbers, Some(Rect { x: 48, width: 72, ..proc }));
+
+    // under the Codex and Claude panels: at the edge between them, Codex's three tiles of seven
+    let mut plan = compute_layout(Rect::new(0, 0, 120, 32), true, 15, &[7, 7], 2, false);
+    plan.weigh_panels(&[3, 4]);
+    let proc = plan.proc.expect("process box");
+    plan.split_numbers();
+    assert_eq!(plan.proc, Some(Rect { width: 51, ..proc }));
+    assert_eq!(plan.numbers, Some(Rect { x: 51, width: 69, ..proc }));
+    // an edge that leaves either side under 40 columns: three fifths
+    let mut plan = compute_layout(Rect::new(0, 0, 120, 32), true, 15, &[7, 7], 2, false);
+    plan.weigh_panels(&[1, 4]);
+    plan.split_numbers();
+    assert_eq!(plan.numbers.map(|r| (r.x, r.width)), Some((48, 72)));
 
     // a list under 40 columns, a box under 7 rows, or no process list: the list keeps the width
     let cases = [(97, 32, 10, true), (120, 32, 1, true), (120, 32, 10, false)];

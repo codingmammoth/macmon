@@ -1,5 +1,5 @@
-//! Numbers panel (`n`): big digits beside the process list, readable from across a room: CPU usage
-//! and temperature, power, memory pressure, SSD temperature, the fan, network and disk traffic.
+//! Numbers panel (`n`): big digits beside the process list, readable from across a room: CPU usage,
+//! memory pressure, power, CPU and SSD temperature, the fan, network and disk traffic.
 
 use ratatui::Frame;
 use ratatui::layout::Rect;
@@ -39,8 +39,8 @@ fn temp(label: &str, celsius: f32, warm: f32) -> Tile {
 }
 
 impl App {
-  /// The tiles with a reading, in the order they fill the panel, three to a row from the CPU over
-  /// memory, storage and fan to the traffic.
+  /// The tiles with a reading, in the order they fill the panel, three to a row: the load, the
+  /// temperatures and the fan, the traffic.
   pub(super) fn number_tiles(&self) -> Vec<Tile> {
     let cpu = self.cpu.ratio(self.cfg.ratio_mode);
     let mut tiles = vec![Tile {
@@ -49,18 +49,18 @@ impl App {
       color: gradient(cpu.ratio),
       under: Under::Graph { data: cpu.items.clone(), max: Some(100), floor: 0 },
     }];
-    tiles.extend(self.cpu_temp.last().map(|celsius| temp("CPU °C", celsius, CHIP_WARM)));
+    if let Some(percent) = self.mem.pressure_percent {
+      let color = theme::level(self.mem.pressure_level.unwrap_or(0));
+      let (value, under) = (percent.to_string(), Under::Gauge(f64::from(percent) / 100.0));
+      tiles.push(Tile { label: "mem pressure %".into(), value, color, under });
+    }
     let (_, power) = self.total_power();
     if power.items.first().is_some_and(|&mw| mw > 0) {
       let (value, unit) = scaled(power.top_value, ["W", "kW"]);
       let under = Under::Graph { data: power.items.clone(), max: None, floor: TOTAL_FLOOR_MW };
       tiles.push(Tile { label: format!("power {unit}"), value, color: theme::TEXT, under });
     }
-    if let Some(percent) = self.mem.pressure_percent {
-      let color = theme::level(self.mem.pressure_level.unwrap_or(0));
-      let (value, under) = (percent.to_string(), Under::Gauge(f64::from(percent) / 100.0));
-      tiles.push(Tile { label: "mem pressure %".into(), value, color, under });
-    }
+    tiles.extend(self.cpu_temp.last().map(|celsius| temp("CPU °C", celsius, CHIP_WARM)));
     tiles.extend(self.ssd_temp.last().map(|celsius| temp("SSD °C", celsius, SSD_WARM)));
     if let Some(fan) = self.fans.fastest() {
       let ratio = fan.max_rpm.map_or(0.0, |max| f64::from(fan.rpm) / f64::from(max));
