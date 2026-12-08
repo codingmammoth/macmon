@@ -394,10 +394,11 @@ pub struct App {
   gpu_temp: TempStore,
   ssd_temp: TempStore,
   fans: FanStore,
-  /// All CPU cores together, and the network rates, for the numbers panel.
+  /// All CPU cores together, and the network and disk rates, for the numbers panel.
   cpu: FreqStore,
   net_in: RateStore,
   net_out: RateStore,
+  disk: RateStore,
 
   /// CPU clusters, lowest tier first (E / P on M1–M4, E / S on M5, P / S on M5 Pro/Max, E / P / S
   /// on M6).
@@ -456,6 +457,7 @@ impl App {
     self.cpu.push(FreqSample::new(0, data.cpu_scaled_ratio, data.cpu_active_ratio));
     self.net_in.push(data.net_in);
     self.net_out.push(data.net_out);
+    self.disk.push(data.disk_read.zip(data.disk_write).map(|(read, write)| read + write));
 
     self.mem.push(data.memory);
   }
@@ -1431,36 +1433,55 @@ mod tests {
     let mut metrics = test_metrics();
     (metrics.cpu_scaled_ratio, metrics.net_in, metrics.net_out) =
       (0.5, Some(1_240_000), Some(2_400));
+    (metrics.disk_read, metrics.disk_write) = (Some(115_000_000), Some(90_000_000));
+    (metrics.memory.pressure_level, metrics.memory.pressure_percent) = (Some(1), Some(70));
     app.update_metrics(metrics);
     app.cfg.proc_rows = 10;
 
     // every reading in the panel's order, units in the labels and three digits at most
     let tiles: Vec<_> =
-      app.number_tiles().into_iter().map(|tile| (tile.label, tile.value)).collect();
+      app.number_tiles(true).into_iter().map(|tile| (tile.label, tile.value, tile.color)).collect();
+    use ratatui::style::Color;
+    let (green, yellow, text) = (Color::Green, Color::Yellow, theme::TEXT);
     let expected = [
-      ("CPU %", "50"),
-      ("CPU °C", "45"),
-      ("SSD °C", "34"),
-      ("net ↓ MB/s", "1.2"),
-      ("net ↑ kB/s", "2"),
-      ("fan krpm", "1.2"),
-      ("GPU °C", "40"),
+      ("CPU %", "50", green),
+      ("mem pressure %", "70", yellow),
+      ("CPU °C", "45", green),
+      ("SSD °C", "34", green),
+      ("net ↓ Mbps", "9.92", text),
+      ("net ↑ Mbps", "0.02", text),
+      ("disk MB/s", "205", text),
+      ("fan krpm", "1.2", green),
     ];
-    assert_eq!(tiles, expected.map(|(label, value)| (label.to_string(), value.to_string())));
+    let expected = expected.map(|(label, value, color)| (label.into(), value.into(), color));
+    assert_eq!(tiles, expected);
 
-    // the wall, 120x32: the right third of the 13-row process box, two rows of three tiles
+    // the wall, 120x32: the right three fifths of the 13-row process box, two rows of four tiles
     assert!(app.handle_key(key('n')).is_continue());
     assert_eq!(file.saved()["show_numbers"], true);
     let buf = render_buffer(&mut app, 120, 32);
     let plan = app.layout(buf.area);
     let numbers = plan.numbers.expect("numbers panel");
-    assert_eq!((numbers.x, numbers.width, numbers.height), (80, 40, 13));
-    assert_eq!(plan.proc.map(|r| r.width), Some(80));
-    let panel = |y| row(&buf, y).chars().skip(80).collect::<String>();
+    assert_eq!((numbers.x, numbers.width, numbers.height), (48, 72, 13));
+    assert_eq!(plan.proc.map(|r| r.width), Some(48));
+    let panel = |y| row(&buf, y).chars().skip(48).collect::<String>();
     assert!(panel(numbers.y).starts_with("╭─ now ─"), "{}", panel(numbers.y));
-    assert_eq!(panel(numbers.y + 1), "│ CPU %       CPU °C       SSD °C      │");
-    assert_eq!(panel(numbers.y + 6), "│ net ↓ MB/s  net ↑ kB/s   fan krpm    │");
-    assert!(!screen_text(&buf).contains("GPU °C"));
+    let rows = [1, 6, 9].map(|dy| panel(numbers.y + dy));
+    assert_eq!(
+      rows,
+      [
+        "│ CPU %            mem pressure %    CPU °C           SSD °C           │",
+        "│ net ↓ Mbps       net ↑ Mbps        disk MB/s        fan krpm         │",
+        // tiles of 17 and 18 cells: rates in three digits (`9.92`) with a blank of 4 cells after
+        "│ ▀▀▀ ▀ ▀▀▀ ▀▀▀    ▀▀▀ ▀ ▀▀▀ ▀▀▀     ▀▀▀ ▀▀▀ ▀▀▀      ▀▀▀ ▀ ▀▀▀        │",
+      ]
+    );
+    let values = app.number_tiles(false).into_iter().skip(4).take(3).map(|tile| tile.value);
+    assert_eq!(values.collect::<Vec<_>>(), ["9.9", "0.0", "205"]);
+    // the wall's process list: NAME, CPU%, MEM and GPU%
+    let header = row(&buf, plan.proc.expect("process box").y + 1);
+    assert!(header.starts_with("│ NAME ") && header.contains("CPU%"), "{header}");
+    assert!(!["PID", "USER", "TIME", "POWER"].iter().any(|c| header.contains(c)), "{header}");
 
     // off again: the process list takes the whole width
     assert!(app.handle_key(key('n')).is_continue());

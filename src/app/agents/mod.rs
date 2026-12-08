@@ -43,6 +43,14 @@ impl Limit {
     if now >= self.resets_at { 0.0 } else { self.used_pct }
   }
 
+  /// The share used at the reset at the pace so far: the share used over the share of the window
+  /// passed, which counts as at least a tenth, so the first minutes don't jump.
+  pub(crate) fn pace_at(&self, now: i64) -> f32 {
+    let window = i64::from(self.window_min) * 60;
+    let passed = (window - (self.resets_at - now)).clamp(window / 10, window);
+    if passed <= 0 { 0.0 } else { self.used_at(now) * window as f32 / passed as f32 }
+  }
+
   /// `5h`, `week`, or the window in days, hours or minutes.
   pub(crate) fn label(&self) -> String {
     match self.window_min {
@@ -358,5 +366,16 @@ mod tests {
     let labels: Vec<String> = [300, 10080, 2880, 90].map(|m| limit(m).label()).into();
     assert_eq!(labels, ["5h", "week", "2d", "90m"]);
     assert_eq!((limit(300).used_at(99), limit(300).used_at(100)), (34.0, 0.0));
+  }
+
+  #[test]
+  fn paces_project_the_share_used_to_the_reset() {
+    let week =
+      |used_pct, left_min: i64| Limit { window_min: 10080, used_pct, resets_at: left_min * 60 };
+    // a day into the week, halfway, a minute in (a tenth counts), at the reset
+    let paces =
+      [week(50.0, 8640), week(40.0, 5040), week(5.0, 10079), week(90.0, 0)].map(|l| l.pace_at(0));
+    assert_eq!(paces, [350.0, 80.0, 50.0, 0.0]);
+    assert_eq!(Limit { window_min: 0, used_pct: 10.0, resets_at: 1 }.pace_at(0), 0.0);
   }
 }

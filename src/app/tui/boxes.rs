@@ -30,9 +30,15 @@ const POWER_FLOOR_MW: u64 = 2000;
 /// The same for the total power box: the whole Mac draws a few watts even at rest.
 const TOTAL_FLOOR_MW: u64 = 5000;
 
-/// Temperature position on the load gradient: 30 °C is cool, 100 °C is hot.
-pub(super) fn temp_ratio(celsius: f32) -> f64 {
-  (f64::from(celsius) - 30.0) / 70.0
+/// CPU and GPU temperature (°C) where the load gradient turns yellow; red 10 °C above.
+pub(super) const CHIP_WARM: f32 = 70.0;
+/// The same for the SSD, whose NAND is usually rated to 70 °C.
+pub(super) const SSD_WARM: f32 = 60.0;
+
+/// Temperature position on the load gradient: yellow from `warm` °C, red from 10 °C above.
+pub(super) fn temp_ratio(celsius: f32, warm: f32) -> f64 {
+  let step = (theme::RED_FROM - theme::YELLOW_FROM) / 10.0;
+  theme::YELLOW_FROM + f64::from(celsius - warm) * step
 }
 
 /// `width` cells as `u16`, the type of screen coordinates; saturating, as no text on screen is
@@ -497,9 +503,8 @@ impl App {
     let mut titles: Vec<Titles> = titles.into_iter().map(Titles::new).collect();
     titles.push(Titles::default());
     let scale = match mem.pressure_percent {
-      // the levels 0, 1, 2 are the green, yellow and red of the gradient
       Some(x) => {
-        let color = Some(gradient(f64::from(mem.pressure_level.unwrap_or(0)) / 2.0));
+        let color = Some(theme::level(mem.pressure_level.unwrap_or(0)));
         Scale::Load { max: 100, load: f64::from(x) / 100.0, color }
       }
       None => Scale::Load { max: mem.ram_total, load, color: None },
@@ -525,7 +530,7 @@ impl App {
       let titles = Titles::new(left);
       match temp {
         Some(temp) => {
-          titles.right(Span::styled(format!("{temp:.0}°C"), gradient(temp_ratio(temp))))
+          titles.right(Span::styled(format!("{temp:.0}°C"), gradient(temp_ratio(temp, CHIP_WARM))))
         }
         None => titles,
       }
