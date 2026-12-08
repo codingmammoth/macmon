@@ -28,7 +28,7 @@ const BORDER_TEXT_MIN: u16 = 8;
 /// Least full height of a power graph (mW), so an idle 0.05 W doesn't fill its box.
 const POWER_FLOOR_MW: u64 = 2000;
 /// The same for the total power box: the whole Mac draws a few watts even at rest.
-const TOTAL_FLOOR_MW: u64 = 5000;
+pub(super) const TOTAL_FLOOR_MW: u64 = 5000;
 
 /// CPU and GPU temperature (°C) where the load gradient turns yellow; red 10 °C above.
 pub(super) const CHIP_WARM: f32 = 70.0;
@@ -473,8 +473,8 @@ impl App {
     }
   }
 
-  /// RAM and swap usage over the memory pressure history, or a gauge, in the color of the pressure
-  /// level; without a reading, over the RAM usage history scaled to the total RAM. The total
+  /// RAM and swap usage over the memory pressure history, or a gauge, in load colors; without a
+  /// reading, over the RAM usage history scaled to the total RAM. The total
   /// RAM is in the chip title, so the title shows what is used: `RAM 16.81 GB (70.0%) · SWAP 2.37
   /// / 3.0 GB`, or the percentages `RAM 70% · SWAP 79%` / `RAM 70% SW 79%` when that doesn't fit
   /// (without swap only the RAM part). Narrower, the swap part drops whole (`RAM 70%`), then the
@@ -503,10 +503,7 @@ impl App {
     let mut titles: Vec<Titles> = titles.into_iter().map(Titles::new).collect();
     titles.push(Titles::default());
     let scale = match mem.pressure_percent {
-      Some(x) => {
-        let color = Some(theme::level(mem.pressure_level.unwrap_or(0)));
-        Scale::Load { max: 100, load: f64::from(x) / 100.0, color }
-      }
+      Some(x) => Scale::Load { max: 100, load: f64::from(x) / 100.0, color: None },
       None => Scale::Load { max: mem.ram_total, load, color: None },
     };
     MetricBox { titles, data: &mem.items, scale }
@@ -545,13 +542,19 @@ impl App {
 
   /// `Total 12.00W (12.00, 12.00)`, the whole system, or `Power 6.60W (6.60, 6.60)`, CPU + GPU +
   /// ANE, without the system power sensor. The fans go on its bottom border (`render_metrics_box`).
-  fn total_power_box(&self) -> MetricBox<'_> {
-    // the newest sample, not the smoothed `top_value`, so the box switches as soon as it reads 0
-    let metric = if self.sys_power.items.first().is_some_and(|&mw| mw > 0) {
-      self.power_box("Total", &self.sys_power, None)
+  /// The system power with its name, or the chip's without the system sensor: by the newest
+  /// sample, not the smoothed `top_value`, so it switches as soon as it reads 0.
+  pub(super) fn total_power(&self) -> (&'static str, &PowerStore) {
+    if self.sys_power.items.first().is_some_and(|&mw| mw > 0) {
+      ("Total", &self.sys_power)
     } else {
-      self.power_box("Power", &self.chip_power, None)
-    };
+      ("Power", &self.chip_power)
+    }
+  }
+
+  fn total_power_box(&self) -> MetricBox<'_> {
+    let (label, store) = self.total_power();
+    let metric = self.power_box(label, store, None);
 
     MetricBox { scale: Scale::Power { floor: TOTAL_FLOOR_MW }, ..metric }
   }

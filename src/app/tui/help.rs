@@ -27,6 +27,7 @@ const HELP: &[Row] = &[
   Key("p", "show / hide the processes"),
   Key("a", "show / hide the Codex and Claude panels"),
   Key("n", "show / hide the big numbers beside the processes"),
+  Key("w", "show / hide the power boxes"),
   Key("v", "graph / gauge"),
   Key("r", "CPU and GPU usage: freq / raw"),
   Key("- / +", "update interval"),
