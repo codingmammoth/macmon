@@ -66,9 +66,18 @@ fn enter_term() -> WithError<(Terminal<CrosstermBackend<Stdout>>, TermGuard)> {
   TERM_ACTIVE.store(true, Ordering::SeqCst);
   let guard = TermGuard;
   terminal::enable_raw_mode()?;
-  stdout().execute(terminal::EnterAlternateScreen)?;
-  stdout().execute(EnableFocusChange)?;
+  enter_screen(&mut stdout())?;
   Ok((Terminal::new(CrosstermBackend::new(stdout()))?, guard))
+}
+
+/// The alternate screen, cleared, and focus reports. Terminals without an alternate screen (the
+/// Linux console, GNU screen by default) keep the text already on screen, and the first frame
+/// draws only its non-blank cells, so the text would show through the blanks.
+fn enter_screen(out: &mut impl Write) -> io::Result<()> {
+  out.execute(terminal::EnterAlternateScreen)?;
+  out.execute(terminal::Clear(terminal::ClearType::All))?;
+  out.execute(EnableFocusChange)?;
+  Ok(())
 }
 
 /// Restores the terminal once, whichever comes first: the normal exit, an error return or a panic.
@@ -710,7 +719,7 @@ mod tests {
   use super::kill::tests::FakeSys;
   use super::layout::Metric;
   use super::theme::{self, gradient};
-  use super::{App, Event, ProcsShown, procs_due, restore_term_once};
+  use super::{App, Event, ProcsShown, enter_screen, procs_due, restore_term_once};
   use crate::agents::Report;
   use crate::config::{Config, ProcSort, RatioMode, TUI_MAX_MS, TUI_MIN_MS, TempConfig, ViewType};
   use crate::fds::{Kind, OpenFile};
@@ -1018,6 +1027,14 @@ mod tests {
 
   fn shown_pids(app: &App) -> Vec<i32> {
     app.proc_view.rows().map(|p| p.pid).collect()
+  }
+
+  #[test]
+  fn entering_the_terminal_clears_the_screen() {
+    // the alternate screen, then a clear for terminals without one, then focus reports
+    let mut out = vec![];
+    enter_screen(&mut out).unwrap();
+    assert_eq!(String::from_utf8(out).unwrap(), "\x1b[?1049h\x1b[2J\x1b[?1004h");
   }
 
   #[test]
