@@ -1,8 +1,8 @@
 Done: 2026-12-08, PR #14
 
-# Wall: no power row, power and output tokens in big numbers
+# Wall: no power row, power in big numbers and room for the tokens
 
-The wall reads its numbers from across the room, but the row of power boxes under the usage graphs isn't read there: the watts per component matter less than the total. Without that row the agent panels and the process box get its rows. The total power then moves into the `now` panel, and the Claude panel gets room for its fourth tile, today's tokens. The panels of #7 show the total big and the output under it, but the total is mostly cached input read again on every turn (Claude: 278M in all, 1.1M output), so the output says more about the work done.
+The wall reads its numbers from across the room, but the row of power boxes under the usage graphs isn't read there: the watts per component matter less than the total. Without that row the agent panels and the process box get its rows. The total power then moves into the `now` panel, and the Claude panel gets room for its fourth tile, today's tokens.
 
 ## Behavior
 
@@ -22,17 +22,17 @@ The wall reads its numbers from across the room, but the row of power boxes unde
 ### Agent panels
 
 - Side by side, the panels share the width by their number of tiles, so Claude's four tiles are as wide as Codex's three.
-- The last tile is `output today`: today's output tokens big, the total under it (`284M in all`).
+- The last tile stays `tokens today`: the total big, the output under it (`295M` over `1.2M out`).
 - A limit's label is `week Thu 09:59` instead of `week · Thu 09:59`, so it fits a tile of 14 cells.
 
-Compatibility: a new config field, `show_power`, read as `true` when it's missing. No change to JSON, Prometheus or the library API. The agent panels' token tile, their widths and the numbers panel change for every TUI user.
+Compatibility: a new config field, `show_power`, read as `true` when it's missing. No change to JSON, Prometheus or the library API. The agent panels' widths and limit labels and the numbers panel change for every TUI user.
 
 ## Decisions
 
 - Hide the power row rather than drop it: on a desk the watts per component are useful; on the wall the total is enough.
 - The total power, not the chip's: it's what the Mac draws, and the chip's when macOS doesn't report the system's (as the `Total` power box does).
 - A tile width of 16 rather than 14: nine tiles in two rows were 14 cells and cut labels; with 16 the last tile, disk traffic, goes, as agreed to be the least interesting.
-- Output tokens big and the total small: the total grows with every cache read and says little about the work.
+- The total big, not the output: the total is mostly cached input read again on every turn (Claude: 295M against 1.2M output), so it follows how much the agents ran, monitoring and summing up reports included, which write little. The output was tried big on the wall and flipped back.
 - `X/X running` stays as it is.
 - Weighted widths only for panels side by side; stacked panels keep the full width.
 - One edge for the panels and the process box rather than three fifths under a split of three sevenths: the two boxes on the left line up, and the list gets 3 more columns of NAME.
@@ -41,13 +41,13 @@ Compatibility: a new config field, `show_power`, read as `true` when it's missin
 
 - [x] `w` and `show_power`, the top boxes without the power row
 - [x] The `power W` tile, the order, tiles of at least 16
-- [x] Agent panels: output tokens, widths by tiles, shorter limit labels
+- [x] Agent panels: widths by tiles, shorter limit labels
 - [x] Help and readme
 - [x] The load, temperatures and traffic in rows; the process box lined up with the panel above
 - [x] By hand: the wall at 120×32 in foot with `"show_power": false, "proc_rows": 15`
 
 ## Result
 
-One PR, #14, of 67 production lines on top of #12.
+One PR, #14, of 66 production lines on top of #12.
 
 By hand on the Mac mini M1 with macOS 27.2, on the wall at 120×32 in foot with `{"show_agents": true, "proc_rows": 15, "show_power": false}`: the top boxes in 7 rows; Codex at 0/0, week 35% and 2.9k output over 3.5M in all; Claude at 1/3, 5h 69%, week 17% and 1.1M output over 289M in all, all four tiles whole; 15 process rows beside three rows of three numbers, with 2.98 W from the system power that this Mac reports. After the order and the edge changed, the wall shows the load, temperatures and fan, and traffic each in a row, and the process box and the Codex panel end in the same column, with whole names such as `Codex (Aperitif Renderer)`. Not by hand: a Mac without a system power reading, where the chip's is shown, and power in kW.

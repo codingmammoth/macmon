@@ -1428,7 +1428,7 @@ mod tests {
     assert!(title.contains("╭─ Claude · Max 5x ─"), "{title}");
     let labels = row(&buf, 21);
     assert!(labels.contains("agents running") && labels.contains("5h · no data"), "{labels}");
-    assert!(row(&buf, 25).contains("0 in all"));
+    assert!(row(&buf, 25).contains("0 out"));
     assert!(app.agents_shown.load(Ordering::Relaxed));
   }
 

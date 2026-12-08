@@ -125,13 +125,12 @@ fn tiles(report: &Report, now: i64) -> Vec<Tile> {
       tiles.push(unknown(format!("{window} · no data"), Under::Gauge(0.0)));
     }
   }
-  // the output, as the total is mostly cached input read again on every turn
   tiles.push(if report.stale {
-    unknown("output today".into(), Under::Text(String::new()))
+    unknown("tokens today".into(), Under::Text(String::new()))
   } else {
-    let all = Under::Text(format!("{} in all", count(report.tokens.total)));
-    let value = short(report.tokens.output);
-    Tile { label: "output today".into(), value, color: theme::TEXT, under: all }
+    let out = Under::Text(format!("{} out", count(report.tokens.output)));
+    let value = short(report.tokens.total);
+    Tile { label: "tokens today".into(), value, color: theme::TEXT, under: out }
   });
   tiles
 }
@@ -376,7 +375,7 @@ mod tests {
     let windows = [("5h · no data", "?"), ("week · no data", "?")];
     assert_eq!(
       tiles,
-      [[("agents running", "?")].as_slice(), &windows, &[("output today", "?")]].concat()
+      [[("agents running", "?")].as_slice(), &windows, &[("tokens today", "?")]].concat()
     );
     assert_eq!(text(&report, 80), ["helper not running · start it with `macmon agents`"]);
   }
