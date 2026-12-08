@@ -41,8 +41,10 @@ Compatibility: a new config field, `show_power`, read as `true` when it's missin
 - [x] The `power W` tile, the order, tiles of at least 16
 - [x] Agent panels: output tokens, widths by tiles, shorter limit labels
 - [x] Help and readme
-- [ ] By hand: the wall at 120×32 in foot with `"show_power": false, "proc_rows": 15`
+- [x] By hand: the wall at 120×32 in foot with `"show_power": false, "proc_rows": 15`
 
 ## Result
 
 One PR, #14, of 59 production lines on top of #12.
+
+By hand on the Mac mini M1 with macOS 27.2, on the wall at 120×32 in foot with `{"show_agents": true, "proc_rows": 15, "show_power": false}`: the top boxes in 7 rows; Codex at 0/0, week 35% and 2.9k output over 3.5M in all; Claude at 1/3, 5h 69%, week 17% and 1.1M output over 289M in all, all four tiles whole; 15 process rows beside three rows of three numbers, with 2.98 W from the system power that this Mac reports. Not by hand: a Mac without a system power reading, where the chip's is shown, and power in kW.
