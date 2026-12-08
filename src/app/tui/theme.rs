@@ -87,12 +87,6 @@ pub(super) fn gradient(t: f64) -> Color {
   }
 }
 
-/// Color of a macOS level, such as the memory pressure's: 0 normal (green), 1 warning (yellow),
-/// 2 critical (red).
-pub(super) fn level(level: u8) -> Color {
-  [Color::Green, Color::Yellow].get(usize::from(level)).copied().unwrap_or(Color::Red)
-}
-
 /// Color of a plan limit by its pace, the percent it ends at when used on as so far: green below
 /// 80, yellow below 100, red from 100, as it runs out before the reset.
 pub(super) fn pace(percent: f32) -> Color {
@@ -117,7 +111,7 @@ fn is_apple_terminal(term_program: Option<&str>) -> bool {
 mod tests {
   use ratatui::style::Color;
 
-  use super::{gradient, level, pace};
+  use super::{gradient, pace};
 
   #[test]
   fn gradient_steps_through_terminal_colors() {
@@ -137,9 +131,7 @@ mod tests {
   }
 
   #[test]
-  fn levels_and_paces_have_their_own_steps() {
-    let levels = [0, 1, 2, 4].map(level);
-    assert_eq!(levels, [Color::Green, Color::Yellow, Color::Red, Color::Red]);
+  fn paces_have_their_own_steps() {
     let paces = [0.0, 79.9, 80.0, 99.9, 100.0, 350.0].map(pace);
     let (green, yellow, red) = (Color::Green, Color::Yellow, Color::Red);
     assert_eq!(paces, [green, green, yellow, yellow, red, red]);

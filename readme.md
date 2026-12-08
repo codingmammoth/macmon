@@ -81,7 +81,7 @@ Options:
 
 ### Interactive mode
 
-Run `macmon` without a subcommand to open the terminal UI: the metric boxes on top and the process list below. Press `?` in the app to see the keys. Loads are green, yellow from 75% and red from 90%. Temperatures are yellow from 70 °C, the SSD's from 60 °C, and red 10 °C higher; memory pressure takes the level of macOS. In a narrow process list, TIME, USER, POWER and PID give way to a wider NAME.
+Run `macmon` without a subcommand to open the terminal UI: the metric boxes on top and the process list below. Press `?` in the app to see the keys. Loads are green, yellow from 75% and red from 90%. Temperatures are yellow from 70 °C, the SSD's from 60 °C, and red 10 °C higher. Memory pressure is a load like the others, whatever the level macOS gives it. In a narrow process list, TIME, USER, POWER and PID give way to a wider NAME.
 
 POWER in the process list is the CPU power of a process plus its share of the GPU power, which macmon splits between processes by their GPU time. The share is an estimate, as good as the GPU time macOS records: under very long GPU jobs, such as `macmon stress gpu`, most of it goes to WindowServer. Other users' processes show `-`: their CPU energy isn't readable without root.
 

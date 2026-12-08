@@ -1440,7 +1440,7 @@ mod tests {
     (metrics.cpu_scaled_ratio, metrics.net_in, metrics.net_out) =
       (0.5, Some(1_240_000), Some(2_400));
     (metrics.disk_read, metrics.disk_write) = (Some(115_000_000), Some(90_000_000));
-    (metrics.memory.pressure_level, metrics.memory.pressure_percent) = (Some(1), Some(70));
+    (metrics.memory.pressure_level, metrics.memory.pressure_percent) = (Some(1), Some(80));
     app.update_metrics(metrics);
     app.cfg.proc_rows = 10;
 
@@ -1451,7 +1451,7 @@ mod tests {
     let (green, yellow, text) = (Color::Green, Color::Yellow, theme::TEXT);
     let expected = [
       ("CPU %", "50", green),
-      ("mem pressure %", "70", yellow),
+      ("mem pressure %", "80", yellow),
       ("power W", "12.0", text),
       ("CPU °C", "45", green),
       ("SSD °C", "34", green),
@@ -1883,17 +1883,17 @@ mod tests {
   }
 
   #[test]
-  fn ram_box_plots_the_pressure_in_the_color_of_its_level() {
+  fn ram_box_plots_the_pressure_in_load_colors() {
     use ratatui::style::Color::{Green, Red, Yellow};
 
-    // (RAM %, level, pressure %, color of the newest bar, whether it reaches the top); the last
-    // two rows have no reading, so the RAM in its load colors
+    // (RAM %, level, pressure %, color of the newest bar, whether it reaches the top): the
+    // pressure in load colors, whatever the level of macOS; the last two rows have no reading, so
+    // the RAM in its load colors
     let cases = [
-      (20, Some(0), Some(100), Green, true),
-      (20, None, Some(100), Green, true),
-      (20, Some(1), Some(100), Yellow, true),
-      (20, Some(2), Some(100), Red, true),
-      (100, Some(0), Some(1), Green, false),
+      (20, Some(1), Some(59), Green, false),
+      (20, Some(0), Some(76), Yellow, false),
+      (20, None, Some(100), Red, true),
+      (100, Some(2), Some(1), Green, false),
       (100, None, None, Red, true),
       (20, Some(2), None, Green, false),
     ];

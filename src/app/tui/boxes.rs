@@ -473,8 +473,8 @@ impl App {
     }
   }
 
-  /// RAM and swap usage over the memory pressure history, or a gauge, in the color of the pressure
-  /// level; without a reading, over the RAM usage history scaled to the total RAM. The total
+  /// RAM and swap usage over the memory pressure history, or a gauge, in load colors; without a
+  /// reading, over the RAM usage history scaled to the total RAM. The total
   /// RAM is in the chip title, so the title shows what is used: `RAM 16.81 GB (70.0%) · SWAP 2.37
   /// / 3.0 GB`, or the percentages `RAM 70% · SWAP 79%` / `RAM 70% SW 79%` when that doesn't fit
   /// (without swap only the RAM part). Narrower, the swap part drops whole (`RAM 70%`), then the
@@ -503,10 +503,7 @@ impl App {
     let mut titles: Vec<Titles> = titles.into_iter().map(Titles::new).collect();
     titles.push(Titles::default());
     let scale = match mem.pressure_percent {
-      Some(x) => {
-        let color = Some(theme::level(mem.pressure_level.unwrap_or(0)));
-        Scale::Load { max: 100, load: f64::from(x) / 100.0, color }
-      }
+      Some(x) => Scale::Load { max: 100, load: f64::from(x) / 100.0, color: None },
       None => Scale::Load { max: mem.ram_total, load, color: None },
     };
     MetricBox { titles, data: &mem.items, scale }

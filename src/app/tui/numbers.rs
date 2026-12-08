@@ -50,8 +50,8 @@ impl App {
       under: Under::Graph { data: cpu.items.clone(), max: Some(100), floor: 0 },
     }];
     if let Some(percent) = self.mem.pressure_percent {
-      let color = theme::level(self.mem.pressure_level.unwrap_or(0));
-      let (value, under) = (percent.to_string(), Under::Gauge(f64::from(percent) / 100.0));
+      let ratio = f64::from(percent) / 100.0;
+      let (value, color, under) = (percent.to_string(), gradient(ratio), Under::Gauge(ratio));
       tiles.push(Tile { label: "mem pressure %".into(), value, color, under });
     }
     let (_, power) = self.total_power();
