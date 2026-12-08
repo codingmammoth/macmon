@@ -26,8 +26,8 @@ use crate::query::{Query, is_bad};
 
 /// Narrowest NAME column; other columns are dropped to keep it.
 const NAME_MIN_WIDTH: u16 = 8;
-/// Narrowest NAME column next to USER, which is dropped first to keep it.
-const NAME_USER_WIDTH: u16 = 16;
+/// Narrowest NAME column next to TIME, USER, POWER and PID, which are dropped first to keep it.
+const NAME_WIDE_WIDTH: u16 = 32;
 /// Process power at the hot end of the load gradient.
 const POWER_HOT_W: f64 = 10.0;
 /// Cursor shown after the filter text while typing it; on a character it inverts that one.
@@ -57,11 +57,12 @@ const COLUMNS: [ProcSort; 8] = [
 ];
 
 /// Columns dropped (in this order) when the table is too narrow, each while NAME would get fewer
-/// cells than the given width; PID, NAME and the sorted column always stay.
-const DROP_ORDER: [(ProcSort, u16); 6] = [
-  (ProcSort::Time, NAME_USER_WIDTH),
-  (ProcSort::User, NAME_USER_WIDTH),
-  (ProcSort::Power, NAME_MIN_WIDTH),
+/// cells than the given width; NAME and the sorted column always stay.
+const DROP_ORDER: [(ProcSort, u16); 7] = [
+  (ProcSort::Time, NAME_WIDE_WIDTH),
+  (ProcSort::User, NAME_WIDE_WIDTH),
+  (ProcSort::Power, NAME_WIDE_WIDTH),
+  (ProcSort::Pid, NAME_WIDE_WIDTH),
   (ProcSort::Gpu, NAME_MIN_WIDTH),
   (ProcSort::Mem, NAME_MIN_WIDTH),
   (ProcSort::Cpu, NAME_MIN_WIDTH),
@@ -1574,7 +1575,7 @@ mod tests {
     assert_eq!((view.sort, view.sort_desc), (Cpu, true));
 
     // [PID, NAME, CPU%, MEM, GPU%] on screen: USER, TIME and POWER are left out
-    view.targets.headers = column_areas(Rect::new(2, 1, 36, 1), &fit_columns(36, Cpu));
+    view.targets.headers = column_areas(Rect::new(2, 1, 60, 1), &fit_columns(60, Cpu));
     let mut sorts = vec![];
     for _ in 0..5 {
       assert!(press(&mut view, KeyCode::Char('s')));
@@ -2097,25 +2098,26 @@ mod tests {
     // NAME takes the room the others leave
     let all =
       [(Pid, 5), (Name, 145), (User, 10), (Time, 8), (Cpu, 6), (Mem, 6), (Gpu, 6), (Power, 7)];
-    assert_eq!(fit_columns(200, Pid), all);
-    // all of them in an 80 cells window (76 inside the box)
-    assert_eq!(fit_columns(76, Pid)[1], (Name, 21));
-    // TIME, then USER go before NAME gets fewer than 16 cells, the others (from the right) before
-    // it gets fewer than 8
-    assert_eq!(names(71, Pid), [Pid, Name, User, Time, Cpu, Mem, Gpu, Power]);
-    assert_eq!(names(70, Pid), [Pid, Name, User, Cpu, Mem, Gpu, Power]);
-    assert_eq!(names(62, Pid), [Pid, Name, User, Cpu, Mem, Gpu, Power]);
-    assert_eq!(names(61, Pid), [Pid, Name, Cpu, Mem, Gpu, Power]);
-    assert_eq!(names(42, Pid), [Pid, Name, Cpu, Mem, Gpu]);
-    assert_eq!(names(34, Pid), [Pid, Name, Cpu, Mem]);
-    assert_eq!(names(27, Pid), [Pid, Name, Cpu]);
-    assert_eq!(names(20, Pid), [Pid, Name]);
+    assert_eq!(fit_columns(200, Name), all);
+    // an 80 cells window (76 inside the box) leaves out TIME and USER
+    assert_eq!(fit_columns(76, Name)[1], (Name, 41));
+    // TIME, USER, POWER, then PID go before NAME gets fewer than 32 cells, the others (from the
+    // right) before it gets fewer than 8
+    assert_eq!(names(87, Name), [Pid, Name, User, Time, Cpu, Mem, Gpu, Power]);
+    assert_eq!(names(86, Name), [Pid, Name, User, Cpu, Mem, Gpu, Power]);
+    assert_eq!(names(77, Name), [Pid, Name, Cpu, Mem, Gpu, Power]);
+    assert_eq!(names(66, Name), [Pid, Name, Cpu, Mem, Gpu]);
+    // the wall's half of 120 columns
+    assert_eq!(fit_columns(58, Name), [(Name, 37), (Cpu, 6), (Mem, 6), (Gpu, 6)]);
+    assert_eq!(names(28, Name), [Name, Cpu, Mem]);
+    assert_eq!(names(21, Name), [Name, Cpu]);
+    assert_eq!(names(14, Name), [Name]);
 
     // the sorted column stays, another one goes in its place
-    assert_eq!(names(40, User), [Pid, Name, User, Cpu, Mem]);
-    assert_eq!(names(30, Power), [Pid, Name, Cpu, Power]);
-    assert_eq!(names(14, Mem), [Pid, Name, Mem]);
-    assert_eq!(names(30, Time), [Pid, Name, Time, Cpu]);
+    assert_eq!(names(40, User), [Name, User, Cpu, Mem, Gpu]);
+    assert_eq!(names(30, Power), [Name, Cpu, Mem, Power]);
+    assert_eq!(names(14, Mem), [Name, Mem]);
+    assert_eq!(names(30, Time), [Name, Time, Cpu]);
   }
 
   #[test]

@@ -1,32 +1,38 @@
-//! Numbers panel (`n`): big digits beside the process list, readable from across a room: CPU usage
-//! and temperature, SSD temperature, network traffic and the fan.
+//! Numbers panel (`n`): big digits beside the process list, readable from across a room: CPU usage,
+//! memory pressure, temperatures, network and disk traffic and the fan.
 
 use ratatui::Frame;
 use ratatui::layout::Rect;
 
 use super::App;
 use super::agent_panels::{BIG_ROWS, Tile, Under, render_tile};
-use super::boxes::{Titles, draw_box, temp_ratio};
+use super::boxes::{CHIP_WARM, SSD_WARM, Titles, draw_box, temp_ratio};
 use super::theme::{self, gradient, heading};
 
-/// Cells of a tile: a blank and three big digits.
-pub(super) const TILE_WIDTH: u16 = 12;
-/// Least full height of a network graph in bytes per second, so idle traffic stays low.
-const NET_FLOOR: u64 = 100_000;
+/// Cells of a tile: a blank, three big digits and a dot.
+pub(super) const TILE_WIDTH: u16 = 14;
+/// Least full height of a network graph in bytes per second (1 Mbps), so idle traffic stays low.
+const NET_FLOOR: u64 = 125_000;
+/// The same for the disk graph: 10 MB/s.
+const DISK_FLOOR: u64 = 10_000_000;
 
-/// `bytes` per second in at most three digits, and their unit: `950` kB/s, `1.2` MB/s, `12` MB/s.
-fn rate(bytes: u64) -> (String, &'static str) {
-  let kb = bytes as f64 / 1e3;
-  if kb < 999.5 {
-    return (format!("{kb:.0}"), "kB/s");
-  }
-  let (value, unit) = if kb < 999_500.0 { (kb / 1e3, "MB/s") } else { (kb / 1e6, "GB/s") };
-  (if value < 9.95 { format!("{value:.1}") } else { format!("{value:.0}") }, unit)
+/// `value` in three digits (`0.12`, `1.25`, `12.5`, `125`) with the first unit, or a thousandth
+/// of it with the second from 999.5.
+fn scaled(value: f64, units: [&'static str; 2]) -> (String, &'static str) {
+  let (value, unit) = if value < 999.5 { (value, units[0]) } else { (value / 1e3, units[1]) };
+  let decimals = if value < 9.995 {
+    2
+  } else if value < 99.95 {
+    1
+  } else {
+    0
+  };
+  (format!("{value:.decimals$}"), unit)
 }
 
-/// Tile of a temperature: whole degrees over a gauge from 30 to 100 °C, in its color.
-fn temp(label: &str, celsius: f32) -> Tile {
-  let ratio = temp_ratio(celsius);
+/// Tile of a temperature: whole degrees over a gauge, both in the color of `temp_ratio`.
+fn temp(label: &str, celsius: f32, warm: f32) -> Tile {
+  let ratio = temp_ratio(celsius, warm);
   let value = format!("{celsius:.0}");
   Tile { label: label.into(), value, color: gradient(ratio), under: Under::Gauge(ratio) }
 }
@@ -41,13 +47,23 @@ impl App {
       color: gradient(cpu.ratio),
       under: Under::Graph { data: cpu.items.clone(), max: Some(100), floor: 0 },
     }];
-    tiles.extend(self.cpu_temp.last().map(|celsius| temp("CPU °C", celsius)));
-    tiles.extend(self.ssd_temp.last().map(|celsius| temp("SSD °C", celsius)));
-    for (arrow, net) in [("↓", &self.net_in), ("↑", &self.net_out)] {
-      let Some(&bytes) = net.items.first() else { continue };
-      let (value, unit) = rate(bytes);
-      let under = Under::Graph { data: net.items.clone(), max: None, floor: NET_FLOOR };
-      tiles.push(Tile { label: format!("net {arrow} {unit}"), value, color: theme::TEXT, under });
+    if let Some(percent) = self.mem.pressure_percent {
+      let color = theme::level(self.mem.pressure_level.unwrap_or(0));
+      let (value, under) = (percent.to_string(), Under::Gauge(f64::from(percent) / 100.0));
+      tiles.push(Tile { label: "mem pressure %".into(), value, color, under });
+    }
+    tiles.extend(self.cpu_temp.last().map(|celsius| temp("CPU °C", celsius, CHIP_WARM)));
+    tiles.extend(self.ssd_temp.last().map(|celsius| temp("SSD °C", celsius, SSD_WARM)));
+    let rates = [
+      ("net ↓", &self.net_in, 8e-6, ["Mbps", "Gbps"], NET_FLOOR),
+      ("net ↑", &self.net_out, 8e-6, ["Mbps", "Gbps"], NET_FLOOR),
+      ("disk", &self.disk, 1e-6, ["MB/s", "GB/s"], DISK_FLOOR),
+    ];
+    for (name, store, scale, units, floor) in rates {
+      let Some(&bytes) = store.items.first() else { continue };
+      let (value, unit) = scaled(bytes as f64 * scale, units);
+      let under = Under::Graph { data: store.items.clone(), max: None, floor };
+      tiles.push(Tile { label: format!("{name} {unit}"), value, color: theme::TEXT, under });
     }
     if let Some(fan) = self.fans.fastest() {
       let ratio = fan.max_rpm.map_or(0.0, |max| f64::from(fan.rpm) / f64::from(max));
@@ -55,7 +71,7 @@ impl App {
       let under = Under::Gauge(ratio);
       tiles.push(Tile { label: "fan krpm".into(), value, color: gradient(ratio), under });
     }
-    tiles.extend(self.gpu_temp.last().map(|celsius| temp("GPU °C", celsius)));
+    tiles.extend(self.gpu_temp.last().map(|celsius| temp("GPU °C", celsius, CHIP_WARM)));
     tiles
   }
 
@@ -80,21 +96,22 @@ impl App {
 
 #[cfg(test)]
 mod tests {
-  use super::rate;
+  use super::scaled;
 
   #[test]
   fn rates_fit_three_digits_with_the_unit_apart() {
-    let rates = [0, 2_400, 999_400, 999_600, 1_240_000, 12_400_000, 999_400_000, 1_500_000_000];
-    let shown: Vec<_> = rates.into_iter().map(rate).collect();
+    let mbps = [0.004, 0.124, 1.25, 9.996, 12.46, 125.4, 999.4, 999.6, 1250.0];
+    let shown: Vec<_> = mbps.into_iter().map(|v| scaled(v, ["Mbps", "Gbps"])).collect();
     let expected = [
-      ("0", "kB/s"),
-      ("2", "kB/s"),
-      ("999", "kB/s"),
-      ("1.0", "MB/s"),
-      ("1.2", "MB/s"),
-      ("12", "MB/s"),
-      ("999", "MB/s"),
-      ("1.5", "GB/s"),
+      ("0.00", "Mbps"),
+      ("0.12", "Mbps"),
+      ("1.25", "Mbps"),
+      ("10.0", "Mbps"),
+      ("12.5", "Mbps"),
+      ("125", "Mbps"),
+      ("999", "Mbps"),
+      ("1.00", "Gbps"),
+      ("1.25", "Gbps"),
     ];
     assert_eq!(shown, expected.map(|(value, unit)| (value.to_string(), unit)));
   }

@@ -24,7 +24,7 @@ const PANEL_MIN_WIDTH: u16 = 40;
 /// Lowest agent panel: its borders and one line.
 const PANEL_MIN_HEIGHT: u16 = 3;
 /// Narrowest numbers panel: three tiles of big digits and the borders.
-const NUMBERS_MIN_WIDTH: u16 = 38;
+const NUMBERS_MIN_WIDTH: u16 = 44;
 /// Lowest numbers panel: a row of tiles and the borders.
 const NUMBERS_MIN_HEIGHT: u16 = 7;
 
@@ -55,16 +55,16 @@ pub(super) struct LayoutPlan {
   /// Agent panels, borders included, in the order of their wanted heights; the ones without room
   /// are left out.
   pub(super) panels: Vec<Rect>,
-  /// Numbers panel, borders included: the right third of the process box.
+  /// Numbers panel, borders included: the right half of the process box.
   pub(super) numbers: Option<Rect>,
 }
 
 impl LayoutPlan {
-  /// Gives the right third of the process box to the numbers panel, when that third holds a row
-  /// of three tiles (`NUMBERS_MIN_WIDTH`, `NUMBERS_MIN_HEIGHT`).
+  /// Gives the right half of the process box to the numbers panel, when that half holds a row of
+  /// three tiles (`NUMBERS_MIN_WIDTH`, `NUMBERS_MIN_HEIGHT`).
   pub(super) fn split_numbers(&mut self) {
     let Some(proc) = &mut self.proc else { return };
-    let width = proc.width / 3;
+    let width = proc.width / 2;
     if width >= NUMBERS_MIN_WIDTH && proc.height >= NUMBERS_MIN_HEIGHT {
       proc.width -= width;
       self.numbers = Some(Rect { x: proc.right(), width, ..*proc });
@@ -297,16 +297,16 @@ mod tests {
   }
 
   #[test]
-  fn numbers_take_the_right_third_of_the_process_box() {
+  fn numbers_take_the_right_half_of_the_process_box() {
     // the wall: 120x32, Codex and Claude panels and a cap of 10 process rows
     let mut plan = compute_layout(Rect::new(0, 0, 120, 32), true, 10, &[7, 7], 2, true);
     let proc = plan.proc.expect("process box");
     plan.split_numbers();
-    assert_eq!(plan.proc, Some(Rect { width: 80, ..proc }));
-    assert_eq!(plan.numbers, Some(Rect { x: 80, width: 40, ..proc }));
+    assert_eq!(plan.proc, Some(Rect { width: 60, ..proc }));
+    assert_eq!(plan.numbers, Some(Rect { x: 60, width: 60, ..proc }));
 
-    // a third under 38 columns or 7 rows, or no process list: the list keeps the whole width
-    let cases = [(113, 32, 10, true), (120, 32, 1, true), (120, 32, 10, false)];
+    // a half under 44 columns or 7 rows, or no process list: the list keeps the whole width
+    let cases = [(87, 32, 10, true), (120, 32, 1, true), (120, 32, 10, false)];
     for (width, height, rows, procs) in cases {
       let mut plan = compute_layout(Rect::new(0, 0, width, height), procs, rows, &[], 2, true);
       let proc = plan.proc;

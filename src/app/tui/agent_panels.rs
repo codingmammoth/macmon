@@ -30,6 +30,11 @@ const GLYPHS: &[(char, [u8; 5])] = &[
   ('B', [6, 5, 6, 5, 6]), ('?', [7, 1, 2, 0, 2]),
 ];
 
+/// Pixel columns of a glyph, by their bit: a dot takes one cell, the others three.
+fn columns(c: char) -> &'static [u8] {
+  if c == '.' { &[2] } else { &[4, 2, 1] }
+}
+
 /// `text` in big digits: three rows of half blocks, a blank cell between the glyphs.
 fn big(text: &str) -> [String; 3] {
   let mut rows: [String; 3] = Default::default();
@@ -40,7 +45,7 @@ fn big(text: &str) -> [String; 3] {
         row.push(' ');
       }
       let (top, bottom) = (glyph[r * 2], glyph.get(r * 2 + 1).copied().unwrap_or(0));
-      for bit in [4, 2, 1] {
+      for &bit in columns(c) {
         row.push(match (top & bit != 0, bottom & bit != 0) {
           (true, true) => '█',
           (true, false) => '▀',
@@ -55,7 +60,7 @@ fn big(text: &str) -> [String; 3] {
 
 /// Cells of `text` in big digits.
 fn big_width(text: &str) -> usize {
-  (text.chars().count() * 4).saturating_sub(1)
+  text.chars().map(|c| columns(c).len() + 1).sum::<usize>().saturating_sub(1)
 }
 
 /// `n` in at most three digits and a unit: `227M`, `9.8k`.
@@ -110,8 +115,8 @@ fn tiles(report: &Report, now: i64) -> Vec<Tile> {
     }
     let used = f64::from(limit.used_at(now)) / 100.0;
     let label = format!("{} · {}", limit.label(), clock(limit.resets_at, now));
-    let value = format!("{:.0}%", used * 100.0);
-    tiles.push(Tile { label, value, color: gradient(used), under: Under::Gauge(used) });
+    let (value, color) = (format!("{:.0}%", used * 100.0), theme::pace(limit.pace_at(now)));
+    tiles.push(Tile { label, value, color, under: Under::Gauge(used) });
   }
   // Claude's usage comes from `macmon agents`: unknown while it doesn't run or can't check
   if report.limits.is_empty() && report.tool == "Claude" {
@@ -156,14 +161,10 @@ pub(super) fn render_tile(buf: &mut Buffer, area: Rect, tile: &Tile) {
   let under = Rect { x, y: area.y + 4, width, height: 1 };
   match &tile.under {
     Under::Gauge(ratio) => {
-      buf.set_stringn(
-        x,
-        under.y,
-        "░".repeat(width.into()),
-        width.into(),
-        Style::new().fg(theme::DIM),
-      );
-      Gauge::new(*ratio, None).render(under, buf);
+      // full blocks for the unused part, so its end shows from a distance
+      let track = "█".repeat(width.into());
+      buf.set_stringn(x, under.y, track, width.into(), Style::new().fg(theme::DIM));
+      Gauge::new(*ratio, Some(tile.color)).render(under, buf);
     }
     Under::Graph { data, max, floor } => {
       let graph = Graph::new(data).floor(*floor);
@@ -274,7 +275,7 @@ fn limits(report: &Report, now: i64) -> Line<'static> {
       spans.push(dim("   "));
     }
     spans.push(dim(format!("{} ", limit.label())));
-    spans.push(Span::styled("█".repeat(filled), Style::new().fg(gradient(used))));
+    spans.push(Span::styled("█".repeat(filled), theme::pace(limit.pace_at(now))));
     spans.push(dim("░".repeat(GAUGE_CELLS - filled)));
     spans.extend([text(format!(" {:.0}%", used * 100.0)), dim(" · resets ")]);
     spans.push(text(clock(limit.resets_at, now)));
@@ -313,7 +314,7 @@ fn agent_row(agent: &Agent, now: i64, width: usize) -> Line<'static> {
 
 #[cfg(test)]
 mod tests {
-  use super::{big, lines, short, text_height as height};
+  use super::{big, big_width, lines, short, text_height as height};
   use crate::agents::{Agent, Limit, Report, Tokens};
 
   fn agent(name: &str, running: bool, since: i64) -> Agent {
@@ -380,5 +381,8 @@ mod tests {
       ["999", "9.8k", "12M", "227M"]
     );
     assert_eq!(big("1/3"), ["▄█    █ ▀▀█", " █  ▄▀   ▀█", "▀▀▀ ▀   ▀▀▀"].map(String::from));
+    // a dot takes one cell
+    assert_eq!(big("1.7"), ["▄█    ▀▀█", " █      █", "▀▀▀ ▀   ▀"].map(String::from));
+    assert_eq!([big_width("1/3"), big_width("0.12")], [11, 13]);
   }
 }

@@ -190,7 +190,7 @@ mod tests {
   #[test]
   fn graph_colors_each_column_or_all_in_one_color() {
     // the terminal's green / yellow / red, by each column's own value
-    let buf = draw(Graph::new(&[90, 50, 10]).max(100), 3, 4);
+    let buf = draw(Graph::new(&[90, 80, 50]).max(100), 3, 4);
     for (x, color) in [(0, Color::Green), (1, Color::Yellow), (2, Color::Red)] {
       for y in (0..4).filter(|&y| buf[(x, y)].symbol() != " ") {
         assert_eq!(buf[(x, y)].fg, color, "{x}, {y}");
@@ -226,7 +226,7 @@ mod tests {
       assert_eq!(rows(&buf), vec![row; 3], "{ratio} in {width}");
     }
     // in the load color of the ratio, or the color given
-    assert_eq!(draw(Gauge::new(0.5, None), 4, 1)[(0, 0)].fg, Color::Yellow);
+    assert_eq!(draw(Gauge::new(0.8, None), 4, 1)[(0, 0)].fg, Color::Yellow);
     assert_eq!(draw(Gauge::new(0.5, Some(Color::Red)), 4, 1)[(0, 0)].fg, Color::Red);
   }
 }

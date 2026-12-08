@@ -81,7 +81,7 @@ Options:
 
 ### Interactive mode
 
-Run `macmon` without a subcommand to open the terminal UI: the metric boxes on top and the process list below. Press `?` in the app to see the keys.
+Run `macmon` without a subcommand to open the terminal UI: the metric boxes on top and the process list below. Press `?` in the app to see the keys. Loads are green, yellow from 75% and red from 90%. Temperatures are yellow from 70 °C, the SSD's from 60 °C, and red 10 °C higher; memory pressure takes the level of macOS. In a narrow process list, TIME, USER, POWER and PID give way to a wider NAME.
 
 POWER in the process list is the CPU power of a process plus its share of the GPU power, which macmon splits between processes by their GPU time. The share is an estimate, as good as the GPU time macOS records: under very long GPU jobs, such as `macmon stress gpu`, most of it goes to WindowServer. Other users' processes show `-`: their CPU energy isn't readable without root.
 
@@ -93,9 +93,9 @@ Press `/` to filter the process list: commas separate alternatives, spaces combi
 
 Press `Space` to pause the process list: rows keep their order while values update, new processes wait until you resume, and the files list of `i` stops updating. Press `f` to turn the filter off and on without losing its text.
 
-In windows of 114 columns or more, the right third of the process box shows big numbers that read from across a room: CPU usage, CPU and SSD temperature, network traffic in and out, the fastest fan and, while it has a reading, the GPU temperature. The unit is in each label (`net ↓ MB/s`, `fan krpm`). Press `n` to hide or show them.
+In windows of 88 columns or more, the right half of the process box shows big numbers that read from across a room: CPU usage, memory pressure, CPU and SSD temperature, network traffic in and out in megabits, disk traffic, the fastest fan and, while it has a reading, the GPU temperature. The unit is in each label (`net ↓ Mbps`, `disk MB/s`, `fan krpm`). Press `n` to hide or show them.
 
-Press `a` to show a panel for Codex and one for Claude Code between the boxes, for each tool whose home exists (`$CODEX_HOME` or `~/.codex`, `$CLAUDE_CONFIG_DIR` or `~/.claude`): the plan limits, today's tokens and the agents. With room they show big digits that read from across a room: agents running of all, each limit with its reset, and today's tokens; else a line per limit and a row per agent, running (`●`) or idle (`○`). macmon only reads the tools' files and never writes there.
+Press `a` to show a panel for Codex and one for Claude Code between the boxes, for each tool whose home exists (`$CODEX_HOME` or `~/.codex`, `$CLAUDE_CONFIG_DIR` or `~/.claude`): the plan limits, today's tokens and the agents. With room they show big digits that read from across a room: agents running of all, each limit with its reset, and today's tokens; else a line per limit and a row per agent, running (`●`) or idle (`○`). A limit's color follows its pace, the share it ends at if used on as so far: yellow from 80%, red when it would run out before the reset. macmon only reads the tools' files and never writes there.
 
 Codex's limits are those it reported with its last turn. Claude Code asks Anthropic for its limits, so `macmon agents` (below) checks them every 5 minutes with Claude Code's own `claude -p /usage`, which needs the terminal Claude Code signed in (`claude auth login`; the desktop app keeps its own login). Until then, or when the check is older than 15 minutes, Claude's 5h and week show `?`.
 
@@ -267,7 +267,7 @@ On a Mac without a battery, system power (`sys_power`) comes from the power supp
 
 ### Output format
 
-The `pipe` command and the HTTP `/json` endpoint return the same metrics. Floats are rounded to six decimal places. Disk, uptime and battery are data only: there, in Prometheus and in `macmon debug`, not in the TUI. In a macOS VM (`"vm": true` in the `soc` object of `pipe --soc-info` and `/json`) power and frequencies read 0, temperatures `null` and fans are empty:
+The `pipe` command and the HTTP `/json` endpoint return the same metrics. Floats are rounded to six decimal places. Uptime and battery are data only: there, in Prometheus and in `macmon debug`, not in the TUI. In a macOS VM (`"vm": true` in the `soc` object of `pipe --soc-info` and `/json`) power and frequencies read 0, temperatures `null` and fans are empty:
 
 <details>
 <summary>JSON example</summary>
