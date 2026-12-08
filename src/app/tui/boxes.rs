@@ -31,7 +31,7 @@ const POWER_FLOOR_MW: u64 = 2000;
 const TOTAL_FLOOR_MW: u64 = 5000;
 
 /// Temperature position on the load gradient: 30 °C is cool, 100 °C is hot.
-fn temp_ratio(celsius: f32) -> f64 {
+pub(super) fn temp_ratio(celsius: f32) -> f64 {
   (f64::from(celsius) - 30.0) / 70.0
 }
 

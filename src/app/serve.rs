@@ -97,6 +97,7 @@ fn to_prometheus(m: &Metrics, soc: &SocInfo) -> String {
   let mut out = String::new();
   gauge_any!(out, "cpu_temp_celsius", "Average CPU temperature in Celsius", ?m.temp.cpu_temp_avg);
   gauge_any!(out, "gpu_temp_celsius", "Average GPU temperature in Celsius", ?m.temp.gpu_temp_avg);
+  gauge_any!(out, "ssd_temp_celsius", "Average SSD (NAND) temperature in Celsius", ?m.temp.ssd_temp_avg);
   gauge_any!(out, "memory_ram_total_bytes", "Total RAM in bytes", m.memory.ram_total);
   gauge_any!(out, "memory_ram_used_bytes", "Used RAM in bytes", m.memory.ram_usage);
   gauge_any!(out, "memory_swap_total_bytes", "Total swap in bytes", m.memory.swap_total);
@@ -632,8 +633,10 @@ mod tests {
   fn unavailable_temperature_has_no_prometheus_gauge() {
     let mut metrics = Metrics::default();
     metrics.temp.cpu_temp_avg = Some(45.0);
+    metrics.temp.ssd_temp_avg = Some(34.0);
     let output = to_prometheus(&metrics, &SocInfo::default());
     assert!(output.contains("macmon_cpu_temp_celsius{chip=\"\"} 45"));
+    assert!(output.contains("macmon_ssd_temp_celsius{chip=\"\"} 34"));
     assert!(!output.contains("macmon_gpu_temp_celsius"));
     assert!(output.contains("macmon_gpu_freq_mhz"));
   }

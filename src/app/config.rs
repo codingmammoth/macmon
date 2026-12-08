@@ -88,6 +88,10 @@ pub struct Config {
   #[serde_inline_default(false)]
   pub show_agents: bool,
 
+  /// Big numbers in the right third of the process box (`n`), in windows wide enough.
+  #[serde_inline_default(true)]
+  pub show_numbers: bool,
+
   /// Interval from `-i` for this run only: used instead of the saved one, never saved. `-` / `+`
   /// replace both.
   #[serde(skip)]
@@ -218,6 +222,11 @@ impl Config {
 
   pub fn toggle_agents(&mut self) {
     self.show_agents = !self.show_agents;
+    self.save();
+  }
+
+  pub fn toggle_numbers(&mut self) {
+    self.show_numbers = !self.show_numbers;
     self.save();
   }
 

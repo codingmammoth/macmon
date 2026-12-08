@@ -13,11 +13,11 @@ use ratatui::widgets::Widget;
 use super::boxes::{Titles, draw_box};
 use super::proc_view::{cut_end, cut_start};
 use super::theme::{self, busy, dim, gradient, heading, text};
-use super::widgets::Gauge;
+use super::widgets::{Gauge, Graph};
 use crate::agents::{Agent, Report, clock, count, duration};
 
 /// Rows of the big view inside the borders: a label, three rows of digits and a gauge.
-const BIG_ROWS: u16 = 5;
+pub(super) const BIG_ROWS: u16 = 5;
 
 /// Glyphs of 3x5 pixels, a byte per pixel row with the left pixel in bit 2, drawn in half
 /// blocks: 3 cells wide and 3 rows tall.
@@ -71,15 +71,22 @@ fn short(n: u64) -> String {
 }
 
 /// A tile of the big view: a label over a value in big digits over a gauge or a line.
-struct Tile {
-  label: String,
-  value: String,
-  color: Color,
-  under: Under,
+pub(super) struct Tile {
+  pub(super) label: String,
+  pub(super) value: String,
+  pub(super) color: Color,
+  pub(super) under: Under,
 }
 
-enum Under {
+pub(super) enum Under {
   Gauge(f64),
+  /// History of newest-first samples: up to `Some(max)` in the load colors, or scaled to its peak
+  /// (at least `floor`) in one color.
+  Graph {
+    data: Vec<u64>,
+    max: Option<u64>,
+    floor: u64,
+  },
   /// A dot per agent, the running ones first.
   Agents(usize, usize),
   Text(String),
@@ -129,35 +136,49 @@ fn render_tiles(buf: &mut Buffer, area: Rect, tiles: &[Tile]) {
     let edge = |i: u32| area.x + (u32::from(area.width) * i / count) as u16;
     let (x, right) = (edge(i as u32) + 1, edge(i as u32 + 1).saturating_sub(1));
     let width = right.saturating_sub(x);
-    buf.set_stringn(
-      x,
-      area.y,
-      cut_end(&tile.label, width.into()),
-      width.into(),
-      Style::new().fg(theme::DIM),
-    );
-    for (row, line) in (area.y + 1..).zip(big(&tile.value)) {
-      buf.set_stringn(x, row, line, width.into(), Style::new().fg(tile.color));
+    render_tile(buf, Rect { x, width, height: BIG_ROWS, ..area }, tile);
+  }
+}
+
+/// Draws `tile` in `area`: its label, its value in big digits and the line under them.
+pub(super) fn render_tile(buf: &mut Buffer, area: Rect, tile: &Tile) {
+  let Rect { x, width, .. } = area;
+  buf.set_stringn(
+    x,
+    area.y,
+    cut_end(&tile.label, width.into()),
+    width.into(),
+    Style::new().fg(theme::DIM),
+  );
+  for (row, line) in (area.y + 1..).zip(big(&tile.value)) {
+    buf.set_stringn(x, row, line, width.into(), Style::new().fg(tile.color));
+  }
+  let under = Rect { x, y: area.y + 4, width, height: 1 };
+  match &tile.under {
+    Under::Gauge(ratio) => {
+      buf.set_stringn(
+        x,
+        under.y,
+        "░".repeat(width.into()),
+        width.into(),
+        Style::new().fg(theme::DIM),
+      );
+      Gauge::new(*ratio, None).render(under, buf);
     }
-    let under = Rect { x, y: area.y + 4, width, height: 1 };
-    match &tile.under {
-      Under::Gauge(ratio) => {
-        buf.set_stringn(
-          x,
-          under.y,
-          "░".repeat(width.into()),
-          width.into(),
-          Style::new().fg(theme::DIM),
-        );
-        Gauge::new(*ratio, None).render(under, buf);
-      }
-      Under::Agents(running, all) => {
-        let dots = (0..*all).map(|i| if i < *running { busy("● ") } else { dim("○ ") });
-        buf.set_line(x, under.y, &Line::from(dots.collect::<Vec<_>>()), width);
-      }
-      Under::Text(line) => {
-        buf.set_stringn(x, under.y, line, width.into(), Style::new().fg(theme::DIM));
-      }
+    Under::Graph { data, max, floor } => {
+      let graph = Graph::new(data).floor(*floor);
+      let graph = match max {
+        Some(max) => graph.max(*max),
+        None => graph.color(gradient(0.0)),
+      };
+      graph.render(under, buf);
+    }
+    Under::Agents(running, all) => {
+      let dots = (0..*all).map(|i| if i < *running { busy("● ") } else { dim("○ ") });
+      buf.set_line(x, under.y, &Line::from(dots.collect::<Vec<_>>()), width);
+    }
+    Under::Text(line) => {
+      buf.set_stringn(x, under.y, line, width.into(), Style::new().fg(theme::DIM));
     }
   }
 }
