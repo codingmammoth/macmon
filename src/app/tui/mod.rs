@@ -400,6 +400,9 @@ pub struct App {
   /// Air temperature from a USB thermometer, without the trend of the chip sensors: None once
   /// unplugged.
   usb_temp: Option<f32>,
+  /// Whether a USB thermometer was read since the start: then its tile stays, with `?` while it
+  /// isn't read.
+  usb_seen: bool,
   fans: FanStore,
   /// All CPU cores together, and the network and disk rates, for the numbers panel.
   cpu: FreqStore,
@@ -461,6 +464,7 @@ impl App {
     self.gpu_temp.push(data.temp.gpu_temp_avg);
     self.ssd_temp.push(data.temp.ssd_temp_avg);
     self.usb_temp = data.temp.usb_temp;
+    self.usb_seen |= self.usb_temp.is_some();
     self.fans.push(data.fans);
     self.cpu.push(FreqSample::new(0, data.cpu_scaled_ratio, data.cpu_active_ratio));
     self.net_in.push(data.net_in);
@@ -1526,6 +1530,18 @@ mod tests {
         "│ CPU °C                 SSD °C                 air °C                 │",
         "│ net ↓ Mbps             net ↑ Mbps             disk MB/s              │",
       ]
+    );
+
+    // the thermometer read before and missing now (unplugged, silent, or `macmon agents` stopped):
+    // its tile stays, with `?` over an empty gauge
+    app.update_metrics(metrics(None));
+    let missing = ("air °C · no data", "?", theme::DIM);
+    assert_eq!(shown(&app)[1], tiles(&[temps[0], temps[1], missing]));
+    let buf = render_buffer(&mut app, 120, 32);
+    let panel = |y| row(&buf, y).chars().skip(48).collect::<String>();
+    assert_eq!(
+      panel(numbers.y + 6),
+      "│ CPU °C                 SSD °C                 air °C · no data       │"
     );
 
     // off again: the process list takes the whole width

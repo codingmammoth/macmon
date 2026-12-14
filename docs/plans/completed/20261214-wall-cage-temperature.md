@@ -21,6 +21,7 @@ The server cage beside the office wall has no active cooling. A PCsensor TEMPer1
 ### Numbers panel (`now`)
 
 - An `air °C` tile after `SSD °C`: whole degrees over a gauge, yellow from 35 °C and red from 40 °C, for a closed cage without fans.
+- Once the thermometer was read, its tile stays: `air °C · no data` with a dim `?` over an empty gauge while there is no reading (unplugged, silent, or the shared file a minute old). A macmon that never read one shows no tile.
 - A row each when they fit: the load (`CPU %`, `power W`, `fan krpm`), the temperatures (`CPU °C`, `SSD °C`, `air °C`), the traffic (`net ↓ Mbps`, `net ↑ Mbps`, `disk MB/s`). With fewer rows, in order as before, the fan after the temperatures.
 - The `mem pressure %` tile leaves the panel for the RAM box.
 
@@ -40,6 +41,7 @@ Compatibility: JSON gets `temp.usb_temp` and Prometheus `macmon_usb_temp_celsius
 - Big digits, small ones only at 100: small digits throughout were tried on the wall and read worse than the big ones of the rest of the screen.
 - `air °C` rather than `cage °C`: the thermometer can hang anywhere.
 - Yellow from 35 °C and red from 40 °C: the cage reads 31 to 32 °C at rest.
+- `?` for a thermometer gone missing rather than no tile, as the agent panels do: a blank spot is easy to miss, and red would read as a temperature.
 
 ## Checklist
 
