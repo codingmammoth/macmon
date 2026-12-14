@@ -80,7 +80,15 @@ impl App {
     let temps = [
       self.cpu_temp.last().map(|celsius| temp("CPU °C", celsius, CHIP_HEAT)),
       self.ssd_temp.last().map(|celsius| temp("SSD °C", celsius, SSD_HEAT)),
-      self.usb_temp.map(|celsius| temp("air °C", celsius, AIR_HEAT)),
+      match self.usb_temp {
+        Some(celsius) => Some(temp("air °C", celsius, AIR_HEAT)),
+        // read before: unplugged, silent, or `macmon agents` stopped
+        None if self.usb_seen => {
+          let (label, under) = ("air °C · no data".into(), Under::Gauge(0.0));
+          Some(Tile { label, value: "?".into(), color: theme::DIM, under })
+        }
+        None => None,
+      },
     ];
     let mut traffic = Vec::new();
     let rates = [
