@@ -12,10 +12,10 @@ use crate::shared::{
   zero_div,
 };
 use crate::sources::{
-  IOHIDSensors, IOReport, IOReportIteratorItem, SMC, SocInfo, battery, cfio_get_residencies,
-  cfio_watts, cpu_load_ticks, disk_bytes, get_soc_info, gpu_memory, has_battery, libc_ram,
-  libc_swap, memory_pressure_level, memory_pressure_percent, memory_pressure_raw,
-  memory_status_raw, net_bytes, sysctl_str, uptime_secs,
+  IOHIDSensors, IOReport, IOReportIteratorItem, SMC, SocInfo, UsbThermometer, battery,
+  cfio_get_residencies, cfio_watts, cpu_load_ticks, disk_bytes, get_soc_info, gpu_memory,
+  has_battery, libc_ram, libc_swap, memory_pressure_level, memory_pressure_percent,
+  memory_pressure_raw, memory_status_raw, net_bytes, sysctl_str, uptime_secs,
 };
 
 type WithError<T> = Result<T, Box<dyn std::error::Error>>;
@@ -88,6 +88,8 @@ pub struct TempMetrics {
   pub gpu_temp_avg: Option<f32>,
   /// Average SSD (NAND) temperature in Celsius, or None when unavailable.
   pub ssd_temp_avg: Option<f32>,
+  /// Air temperature from a USB thermometer (PCsensor TEMPer1) in Celsius, or None without one.
+  pub usb_temp: Option<f32>,
 }
 
 /// Memory and swap usage.
@@ -661,6 +663,7 @@ pub struct Sampler {
   bytes: Option<ByteCounters>,
   sampled_at: Option<Instant>,
   hid: IOHIDSensors,
+  usb: UsbThermometer,
   smc: Option<SMC>,
   smc_cpu_keys: Vec<String>,
   smc_gpu_keys: Vec<String>,
@@ -705,6 +708,7 @@ impl Sampler {
       bytes: None,
       sampled_at: None,
       hid,
+      usb: UsbThermometer::new(),
       smc: smc_sensors.smc,
       smc_cpu_keys: smc_sensors.cpu_keys,
       smc_gpu_keys: smc_sensors.gpu_keys,
@@ -749,7 +753,7 @@ impl Sampler {
     let gpu_temp_avg = temperature_average(&gpu_metrics);
     let ssd_temp_avg = temperature_average(&ssd_metrics);
 
-    Ok(TempMetrics { cpu_temp_avg, gpu_temp_avg, ssd_temp_avg })
+    Ok(TempMetrics { cpu_temp_avg, gpu_temp_avg, ssd_temp_avg, usb_temp: None })
   }
 
   fn get_temp_hid(&mut self) -> WithError<TempMetrics> {
@@ -781,7 +785,7 @@ impl Sampler {
     let gpu_temp_avg = temperature_average(&gpu_values);
     let ssd_temp_avg = temperature_average(&ssd_values);
 
-    Ok(TempMetrics { cpu_temp_avg, gpu_temp_avg, ssd_temp_avg })
+    Ok(TempMetrics { cpu_temp_avg, gpu_temp_avg, ssd_temp_avg, usb_temp: None })
   }
 
   fn get_temp(&mut self) -> WithError<TempMetrics> {
@@ -1001,6 +1005,7 @@ impl Sampler {
 
     rs.memory = self.get_mem()?;
     rs.temp = self.get_temp()?;
+    rs.temp.usb_temp = self.usb.read();
     rs.fans = self.get_fans();
 
     let mut rs = with_power_totals(rs, sys);
@@ -1047,8 +1052,8 @@ mod tests {
     temperature_average, uses_cpu_ticks, with_power_totals,
   };
   use crate::sources::{
-    CpuTierInfo, IOHIDSensors, IOReportIteratorItem, SocInfo, cpu_load_ticks, cpu_tier_infos,
-    tiers_from_perflevels,
+    CpuTierInfo, IOHIDSensors, IOReportIteratorItem, SocInfo, UsbThermometer, cpu_load_ticks,
+    cpu_tier_infos, tiers_from_perflevels,
   };
 
   #[test]
@@ -1192,6 +1197,7 @@ mod tests {
       bytes: None,
       sampled_at: None,
       hid: IOHIDSensors::new().unwrap(),
+      usb: UsbThermometer::new(),
       smc: None,
       smc_cpu_keys: vec![],
       smc_gpu_keys: vec![],

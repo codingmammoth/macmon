@@ -797,6 +797,7 @@ mod tests {
         cpu_temp_avg: Some(45.0),
         gpu_temp_avg: Some(40.0),
         ssd_temp_avg: Some(34.0),
+        usb_temp: None,
       },
       memory: MemMetrics {
         ram_total: 36 << 30,
@@ -988,6 +989,7 @@ mod tests {
         cpu_temp_avg: Some(48.0 + 30.0 * pc),
         gpu_temp_avg: Some(42.0 + 25.0 * g),
         ssd_temp_avg: Some(38.0),
+        usb_temp: None,
       };
       m.memory = MemMetrics {
         ram_total: 48 << 30,

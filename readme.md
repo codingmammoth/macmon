@@ -22,7 +22,7 @@
 - 📊 CPU frequency-scaled and active ratios per cluster
 - 💾 RAM / Swap usage and memory pressure
 - 📈 Historical charts with average and max values
-- 🌡️ Average CPU / GPU temperature
+- 🌡️ Average CPU / GPU temperature, and a USB thermometer's
 - 📋 Process list with per-process CPU, memory, power and GPU usage
 - 🎨 Follows your terminal's color scheme
 - 🪟 Can be displayed in a small window
@@ -232,7 +232,7 @@ macmon_gpu_memory_alloc_bytes{chip="Apple M3 Pro"} 2902786048
 macmon_gpu_memory_in_use_bytes{chip="Apple M3 Pro"} 1056669696
 ```
 
-`macmon_ecpu_*` and `macmon_pcpu_*` are still exported for the lowest and the highest tier. In a macOS VM the power and frequency gauges are left out.
+`macmon_usb_temp_celsius` is the temperature of a USB thermometer, left out without one. `macmon_ecpu_*` and `macmon_pcpu_*` are still exported for the lowest and the highest tier. In a macOS VM the power and frequency gauges are left out.
 
 </details>
 
@@ -265,6 +265,10 @@ Both the CLI and the Rust library use known CLPC counters automatically, and `Sa
 
 On a Mac without a battery, system power (`sys_power`) comes from the power supply when the usual sensor reads 0, as on Mac Studio.
 
+### USB thermometer
+
+macmon reads a PCsensor TEMPer1 USB thermometer (USB ID `0c45:7401`) as `usb_temp`: the air temperature where it hangs, in Celsius. One plugged in later is found within 10 seconds. macOS opens it only for the user logged in at the Mac: run over SSH as another user, macmon reads `null`. Other TEMPer models answer in other formats and aren't read.
+
 ### Output format
 
 The `pipe` command and the HTTP `/json` endpoint return the same metrics. Floats are rounded to six decimal places. Uptime and battery are data only: there, in Prometheus and in `macmon debug`, not in the TUI. In a macOS VM (`"vm": true` in the `soc` object of `pipe --soc-info` and `/json`) power and frequencies read 0, temperatures `null` and fans are empty:
@@ -279,6 +283,7 @@ The `pipe` command and the HTTP `/json` endpoint return the same metrics. Floats
     "cpu_temp_avg": 43.73614, // Celsius, null when no sensor has a valid reading
     "gpu_temp_avg": 36.95167, // Celsius, null when no sensor has a valid reading
     "ssd_temp_avg": 33.8, // Celsius, SMC TH0x or the IOHID NAND sensors, null without one
+    "usb_temp": 31.25, // Celsius, a USB thermometer (PCsensor TEMPer1), null without one
   },
   "memory": {
     "ram_total": 25769803776, // Bytes
