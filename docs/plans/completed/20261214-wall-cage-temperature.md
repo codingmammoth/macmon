@@ -1,3 +1,5 @@
+Done: 2026-12-14, PR #17
+
 # Wall: the cage temperature and RAM numbers
 
 The server cage beside the office wall has no active cooling. A PCsensor TEMPer1 USB thermometer hangs at the top of it, and the wall should show its temperature. The `now` panel has no free tile on the wall, so memory pressure leaves it for the RAM box, which shows RAM usage, swap and the pressure in digits.
@@ -42,8 +44,14 @@ Compatibility: JSON gets `temp.usb_temp` and Prometheus `macmon_usb_temp_celsius
 ## Checklist
 
 - [x] Read the TEMPer1 in the sampler: JSON, Prometheus, `macmon debug`
-- [ ] Share the reading through `macmon agents`, the TUI's fallback
-- [ ] RAM, swap and pressure in the RAM box; the pressure tile out of the panel
-- [ ] The `air °C` tile and its colors, a row per kind
-- [ ] Readme
-- [ ] By hand: the wall at 120×32 in foot
+- [x] Share the reading through `macmon agents`, the TUI's fallback
+- [x] RAM, swap and pressure in the RAM box; the pressure tile out of the panel
+- [x] The `air °C` tile and its colors, a row per kind
+- [x] Readme
+- [x] By hand: the wall at 120×32 in foot
+
+## Result
+
+Two PRs: #16 reads the thermometer in the sampler (190 production lines), #17 shares it and shows it with the RAM digits (170 on top).
+
+By hand on the Mac mini M1 with macOS 27.2 and a TEMPer1 at the top of the cage. `macmon pipe` as the user at the Mac read 31.2 to 32.3 °C, all 50 samples at 200 ms answered, in 10.2 s; a separate reader agreed to 0.1 °C. The wall's macmon, run as another user over SSH, read nothing, the same build in the same minute; with `macmon agents` sharing the reading it showed `air °C` at 32. On the wall at 120×32 in foot with `{"show_agents": true, "proc_rows": 15, "show_power": false}`: the RAM box at `77 18 52` in big digits under `RAM %`, `swap GB` and `pressure`; the `now` panel in three rows: CPU, power and fan; CPU 45, SSD 39 and air 32 °C; the traffic. Small digits throughout were tried first (`79 17.7 54`) and read worse; with RAM at 100% they show `100 1.00 54` in the tests. Not by hand: a value of 100 on the wall, unplugging and plugging the thermometer back in, other TEMPer models.

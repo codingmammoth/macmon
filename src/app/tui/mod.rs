@@ -311,7 +311,11 @@ fn run_sampler_thread(tx: mpsc::Sender<Event>, msec: Arc<RwLock<u32>>, shown: Ar
 
         // metrics first, so they stay on the tick and their windows even; processes after, as
         // their windows are coarse (>= 250 ms) and a slow `ps` delays only the list
-        let metrics = Box::new(sampler.get_metrics_now()?);
+        let mut metrics = Box::new(sampler.get_metrics_now()?);
+        if metrics.temp.usb_temp.is_none() {
+          let shared = Path::new(agents::share::SHARED_FILE);
+          metrics.temp.usb_temp = agents::share::usb_temp(shared, unix_secs(SystemTime::now()));
+        }
         let now = Instant::now();
         let secs = now.duration_since(metrics_at).as_secs_f64();
         gpu_joules += metrics.gpu_power as f64 * secs;
@@ -393,6 +397,9 @@ pub struct App {
   cpu_temp: TempStore,
   gpu_temp: TempStore,
   ssd_temp: TempStore,
+  /// Air temperature from a USB thermometer, without the trend of the chip sensors: None once
+  /// unplugged.
+  usb_temp: Option<f32>,
   fans: FanStore,
   /// All CPU cores together, and the network and disk rates, for the numbers panel.
   cpu: FreqStore,
@@ -453,6 +460,7 @@ impl App {
     self.cpu_temp.push(data.temp.cpu_temp_avg);
     self.gpu_temp.push(data.temp.gpu_temp_avg);
     self.ssd_temp.push(data.temp.ssd_temp_avg);
+    self.usb_temp = data.temp.usb_temp;
     self.fans.push(data.fans);
     self.cpu.push(FreqSample::new(0, data.cpu_scaled_ratio, data.cpu_active_ratio));
     self.net_in.push(data.net_in);
@@ -1438,32 +1446,40 @@ mod tests {
   fn n_shows_big_numbers_beside_the_processes() {
     let file = TempConfig::new("n_shows_big_numbers_beside_the_processes");
     let mut app = with_procs(saving_app(&file), varied_procs());
-    let mut metrics = test_metrics();
-    (metrics.cpu_scaled_ratio, metrics.net_in, metrics.net_out) =
-      (0.5, Some(1_240_000), Some(2_400));
-    (metrics.disk_read, metrics.disk_write) = (Some(115_000_000), Some(90_000_000));
-    (metrics.memory.pressure_level, metrics.memory.pressure_percent) = (Some(1), Some(80));
-    app.update_metrics(metrics);
+    let metrics = |usb_temp| {
+      let mut metrics = test_metrics();
+      (metrics.cpu_scaled_ratio, metrics.net_in, metrics.net_out) =
+        (0.5, Some(1_240_000), Some(2_400));
+      (metrics.disk_read, metrics.disk_write) = (Some(115_000_000), Some(90_000_000));
+      (metrics.memory.pressure_level, metrics.memory.pressure_percent) = (Some(1), Some(80));
+      metrics.temp.usb_temp = usb_temp;
+      metrics
+    };
+    app.update_metrics(metrics(None));
     app.cfg.proc_rows = 10;
 
-    // every reading in the panel's order, units in the labels and three digits at most
-    let tiles: Vec<_> =
-      app.number_tiles().into_iter().map(|tile| (tile.label, tile.value, tile.color)).collect();
+    // every reading in rows by kind, units in the labels and three digits at most
+    let shown = |app: &App| {
+      app.number_rows().map(|row| {
+        row.into_iter().map(|tile| (tile.label, tile.value, tile.color)).collect::<Vec<_>>()
+      })
+    };
     use ratatui::style::Color;
-    let (green, yellow, text) = (Color::Green, Color::Yellow, theme::TEXT);
-    let expected = [
-      ("CPU %", "50", green),
-      ("mem pressure %", "80", yellow),
-      ("power W", "12.0", text),
-      ("CPU °C", "45", green),
-      ("SSD °C", "34", green),
-      ("fan krpm", "1.2", green),
+    let (green, text) = (Color::Green, theme::TEXT);
+    let tiles = |tiles: &[(&str, &str, Color)]| -> Vec<(String, String, Color)> {
+      tiles.iter().map(|&(label, value, color)| (label.into(), value.into(), color)).collect()
+    };
+    let traffic = tiles(&[
       ("net ↓ Mbps", "9.92", text),
       ("net ↑ Mbps", "0.02", text),
       ("disk MB/s", "205", text),
+    ]);
+    let expected = [
+      tiles(&[("CPU %", "50", green), ("power W", "12.0", text), ("fan krpm", "1.2", green)]),
+      tiles(&[("CPU °C", "45", green), ("SSD °C", "34", green)]),
+      traffic.clone(),
     ];
-    let expected = expected.map(|(label, value, color)| (label.into(), value.into(), color));
-    assert_eq!(tiles, expected);
+    assert_eq!(shown(&app), expected);
 
     // the wall, 120x32: the right three fifths of the 13-row process box, two rows of four tiles
     assert!(app.handle_key(key('n')).is_continue());
@@ -1475,14 +1491,15 @@ mod tests {
     assert_eq!(plan.proc.map(|r| r.width), Some(48));
     let panel = |y| row(&buf, y).chars().skip(48).collect::<String>();
     assert!(panel(numbers.y).starts_with("╭─ now ─"), "{}", panel(numbers.y));
-    // two rows of tiles of 17 and 18 cells: the disk, last, is left out
+    // two rows of tiles of 17 and 18 cells, too few for a row by kind: in order, the fan after the
+    // temperatures; all eight fit (the pressure is in the RAM box)
     let rows = [1, 6, 9].map(|dy| panel(numbers.y + dy));
     assert_eq!(
       rows,
       [
-        "│ CPU %            mem pressure %    power W          CPU °C           │",
-        "│ SSD °C           fan krpm          net ↓ Mbps       net ↑ Mbps       │",
-        "│ ▀▀▀   ▀          ▀▀▀ ▀ ▀▀▀         ▀▀▀ ▀ ▀▀▀ ▀▀▀    ▀▀▀ ▀ ▀▀▀ ▀▀▀    │",
+        "│ CPU %            power W           CPU °C           SSD °C           │",
+        "│ fan krpm         net ↓ Mbps        net ↑ Mbps       disk MB/s        │",
+        "│ ▀▀▀ ▀ ▀▀▀        ▀▀▀ ▀ ▀▀▀ ▀▀▀     ▀▀▀ ▀ ▀▀▀ ▀▀▀    ▀▀▀ ▀▀▀ ▀▀▀      │",
       ]
     );
     // the wall's process list: NAME, CPU%, MEM and GPU%
@@ -1490,10 +1507,14 @@ mod tests {
     assert!(header.starts_with("│ NAME ") && header.contains("CPU%"), "{header}");
     assert!(!["PID", "USER", "TIME", "POWER"].iter().any(|c| header.contains(c)), "{header}");
 
-    // the wall without the power row (`w`) and 15 process rows: three rows of three tiles
+    // the wall without the power row (`w`), 15 process rows and a USB thermometer in a warm cage:
+    // a row each for the load, the temperatures and the traffic
     assert!(app.handle_key(key('w')).is_continue());
     assert_eq!(file.saved()["show_power"], false);
     app.cfg.proc_rows = 15;
+    app.update_metrics(metrics(Some(36.4)));
+    let temps = [("CPU °C", "45", green), ("SSD °C", "34", green), ("air °C", "36", Color::Yellow)];
+    assert_eq!(shown(&app)[1..], [tiles(&temps), traffic]);
     let buf = render_buffer(&mut app, 120, 32);
     let numbers = app.layout(buf.area).numbers.expect("numbers panel");
     assert_eq!((numbers.y, numbers.height), (14, 18));
@@ -1501,8 +1522,8 @@ mod tests {
     assert_eq!(
       [1, 6, 11].map(|dy| panel(numbers.y + dy)),
       [
-        "│ CPU %                  mem pressure %         power W                │",
-        "│ CPU °C                 SSD °C                 fan krpm               │",
+        "│ CPU %                  power W                fan krpm               │",
+        "│ CPU °C                 SSD °C                 air °C                 │",
         "│ net ↓ Mbps             net ↑ Mbps             disk MB/s              │",
       ]
     );
@@ -1512,6 +1533,56 @@ mod tests {
     assert_eq!(file.saved()["show_numbers"], false);
     let plan = app.layout(buf.area);
     assert_eq!((plan.numbers, plan.proc.map(|r| r.width)), (None, Some(120)));
+  }
+
+  #[test]
+  fn with_the_numbers_panel_the_ram_box_shows_its_numbers_in_digits() {
+    // the wall, 120x32 with the agent panels and without the power row: a RAM box three rows high
+    let ram_app = |ram_usage| {
+      let mut app = app_with_procs(varied_procs());
+      (app.cfg.show_numbers, app.cfg.show_power, app.cfg.proc_rows) = (true, false, 15);
+      app.cfg.show_agents = true;
+      app.agents = ["Codex", "Claude"].map(|tool| Report { tool, ..Report::default() }).into();
+      app.update_metrics(Metrics {
+        memory: MemMetrics { ram_usage, pressure_percent: Some(54), ..test_metrics().memory },
+        ..test_metrics()
+      });
+      app
+    };
+    let ram_box = |app: &mut App| {
+      let buf = render_buffer(app, 120, 32);
+      let (_, r) = app.layout(buf.area).boxes.into_iter().find(|x| x.0 == Metric::Ram).unwrap();
+      let line = |y| (r.left()..r.right()).map(|x| buf[(x, y)].symbol()).collect::<String>();
+      (r.y..r.bottom()).map(line).collect::<Vec<_>>()
+    };
+
+    // 56 % of the RAM, 1 GB swap and 54 % pressure in big digits, their labels on the border
+    let rows = ram_box(&mut ram_app(20 << 30));
+    let expected = [
+      "╭─RAM %────swap GB──pressure─╮",
+      "│ █▀▀ █▀▀  ▄█       █▀▀ █ █  │",
+      "│ ▀▀█ █▀█   █       ▀▀█ ▀▀█  │",
+      "│ ▀▀▀ ▀▀▀  ▀▀▀      ▀▀▀   ▀  │",
+      "╰────────────────────────────╯",
+    ];
+    assert_eq!(rows, expected);
+
+    // a full RAM: small digits, so `100` fits, and the swap with its decimals
+    let rows = ram_box(&mut ram_app(36 << 30));
+    let expected = [
+      "╭─RAM %────swap GB──pressure─╮",
+      "│ 🬞 🬭🬏🬭🬏   🬞  🬭🬏🬭🬏  🬭🬏🬏🬏     │",
+      "│ 🬨 ▌▌▌▌   🬨  ▌▌▌▌  🬌🬓🬌▌     │",
+      "│ 🬂🬀🬂🬀🬂🬀   🬂🬀🬀🬂🬀🬂🬀  🬂🬀 🬀     │",
+      "╰────────────────────────────╯",
+    ];
+    assert_eq!(rows, expected);
+
+    // without the numbers panel, the title and graph as ever
+    let mut app = ram_app(20 << 30);
+    app.cfg.show_numbers = false;
+    let rows = ram_box(&mut app);
+    assert!(rows[0].starts_with("╭─ RAM "), "{}", rows[0]);
   }
 
   #[test]
