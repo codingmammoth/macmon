@@ -36,7 +36,7 @@ fn columns(c: char) -> &'static [u8] {
 }
 
 /// `text` in big digits: three rows of half blocks, a blank cell between the glyphs.
-fn big(text: &str) -> [String; 3] {
+pub(super) fn big(text: &str) -> [String; 3] {
   let mut rows: [String; 3] = Default::default();
   for (i, c) in text.chars().enumerate() {
     let glyph = GLYPHS.iter().find(|(g, _)| *g == c).map_or([0; 5], |&(_, pixels)| pixels);
@@ -59,8 +59,58 @@ fn big(text: &str) -> [String; 3] {
 }
 
 /// Cells of `text` in big digits.
-fn big_width(text: &str) -> usize {
+pub(super) fn big_width(text: &str) -> usize {
   text.chars().map(|c| columns(c).len() + 1).sum::<usize>().saturating_sub(1)
+}
+
+/// `text` in small digits: the glyphs in sextants (2x3 pixels a cell), a blank pixel column after
+/// each, centered in three rows of nine pixel rows; two cells a digit.
+pub(super) fn small(text: &str) -> [String; 3] {
+  // pixel columns, bit `y` for pixel row `y` from the top: the glyph in rows 2 to 6
+  let mut cols: Vec<u16> = vec![];
+  for c in text.chars() {
+    let glyph = GLYPHS.iter().find(|(g, _)| *g == c).map_or([0; 5], |&(_, pixels)| pixels);
+    for &bit in columns(c) {
+      cols.push((0..5).filter(|&y| glyph[y] & bit != 0).map(|y| 1 << (y + 2)).sum());
+    }
+    cols.push(0);
+  }
+  if cols.len() % 2 == 1 {
+    cols.push(0);
+  }
+
+  let mut rows: [String; 3] = Default::default();
+  for (r, row) in rows.iter_mut().enumerate() {
+    for pair in cols.chunks(2) {
+      let pixels = (0..3).fold(0, |cell, dy| {
+        let y = r * 3 + dy;
+        cell | u32::from(pair[0] >> y & 1) << (dy * 2) | u32::from(pair[1] >> y & 1) << (dy * 2 + 1)
+      });
+      row.push(sextant(pixels));
+    }
+  }
+  rows
+}
+
+/// Cells of `text` in small digits.
+pub(super) fn small_width(text: &str) -> usize {
+  text.chars().map(|c| columns(c).len() + 1).sum::<usize>().div_ceil(2)
+}
+
+/// The sextant of `pixels`, bit 0 the top left and bit 1 the top right pixel, bits 2 and 3 the
+/// middle row, 4 and 5 the bottom one: U+1FB00 on, which leaves out the blank, the half blocks
+/// and the full block.
+fn sextant(pixels: u32) -> char {
+  match pixels {
+    0 => ' ',
+    21 => '▌',
+    42 => '▐',
+    63 => '█',
+    _ => {
+      let skipped = u32::from(pixels > 21) + u32::from(pixels > 42);
+      char::from_u32(0x1FB00 + pixels - 1 - skipped).unwrap_or('?')
+    }
+  }
 }
 
 /// `n` in at most three digits and a unit: `227M`, `9.8k`.
@@ -141,7 +191,7 @@ pub(super) fn tile_count(report: &Report) -> u16 {
 }
 
 /// Areas of `count` tiles side by side in `area`, each with a blank cell on both sides.
-fn tile_areas(area: Rect, count: usize) -> Vec<Rect> {
+pub(super) fn tile_areas(area: Rect, count: usize) -> Vec<Rect> {
   let count = count.max(1) as u32;
   let edge = |i: u32| area.x + (u32::from(area.width) * i / count) as u16;
   let areas = (0..count).map(|i| (edge(i) + 1, edge(i + 1).saturating_sub(1)));

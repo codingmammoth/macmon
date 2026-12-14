@@ -81,7 +81,7 @@ Options:
 
 ### Interactive mode
 
-Run `macmon` without a subcommand to open the terminal UI: the metric boxes on top and the process list below. Press `?` in the app to see the keys. Loads are green, yellow from 75% and red from 90%. Temperatures are yellow from 70 °C, the SSD's from 60 °C, and red 10 °C higher. Memory pressure is a load like the others, whatever the level macOS gives it. In a narrow process list, TIME, USER, POWER and PID give way to a wider NAME.
+Run `macmon` without a subcommand to open the terminal UI: the metric boxes on top and the process list below. Press `?` in the app to see the keys. Loads are green, yellow from 75% and red from 90%. Temperatures are yellow from 70 °C, the SSD's from 60 °C, and red 10 °C higher; a USB thermometer's yellow from 35 °C and red from 40 °C. Memory pressure is a load like the others, whatever the level macOS gives it. In a narrow process list, TIME, USER, POWER and PID give way to a wider NAME.
 
 POWER in the process list is the CPU power of a process plus its share of the GPU power, which macmon splits between processes by their GPU time. The share is an estimate, as good as the GPU time macOS records: under very long GPU jobs, such as `macmon stress gpu`, most of it goes to WindowServer. Other users' processes show `-`: their CPU energy isn't readable without root.
 
@@ -93,7 +93,7 @@ Press `/` to filter the process list: commas separate alternatives, spaces combi
 
 Press `Space` to pause the process list: rows keep their order while values update, new processes wait until you resume, and the files list of `i` stops updating. Press `f` to turn the filter off and on without losing its text.
 
-In windows of 98 columns or more, the right three fifths of the process box show big numbers that read from across a room: CPU usage, memory pressure and the total power, CPU and SSD temperature and the fastest fan, network traffic in and out in megabits and disk traffic. Under the agent panels side by side, they start at the edge between the panels. The unit is in each label (`power W`, `net ↓ Mbps`, `disk MB/s`, `fan krpm`). Each number takes at least 16 columns; the last ones are left out when they don't fit. Press `n` to hide or show them.
+In windows of 98 columns or more, the right three fifths of the process box show big numbers that read from across a room, a row each when they fit: CPU usage, the total power and the fastest fan; CPU and SSD temperature and that of a [USB thermometer](#usb-thermometer) (`air °C`); network traffic in and out in megabits and disk traffic. Under the agent panels side by side, they start at the edge between the panels. The unit is in each label (`power W`, `net ↓ Mbps`, `disk MB/s`, `fan krpm`). Each number takes at least 16 columns; in fewer rows they follow in that order, the fan after the temperatures, and the last ones are left out when they don't fit. With them, the RAM box shows RAM usage, swap and memory pressure in digits across its top, their labels on its top border when it is low, and small digits while one takes three (`100`). Press `n` to hide or show them.
 
 Press `a` to show a panel for Codex and one for Claude Code between the boxes, for each tool whose home exists (`$CODEX_HOME` or `~/.codex`, `$CLAUDE_CONFIG_DIR` or `~/.claude`): the plan limits, today's tokens and the agents. With room they show big digits that read from across a room: agents running of all, each limit with its reset (`week Thu 09:59`), and today's tokens; the panels share the width by their numbers. Else a line per limit and a row per agent, running (`●`) or idle (`○`). A limit's color follows its pace, the share it ends at if used on as so far: yellow from 80%, red when it would run out before the reset. macmon only reads the tools' files and never writes there.
 
@@ -101,7 +101,7 @@ Codex's limits are those it reported with its last turn. Claude Code asks Anthro
 
 #### Agents of another user
 
-A screen that shows `macmon` all day may log in as another macOS user, who can't read your agents' files. `macmon agents` runs as you and every 2 seconds writes what the panels show to `/Users/Shared/macmon/agents.json`, which every user can read: counts, tokens, plans and limits, no session names or directories. A `macmon` whose user has no Codex or Claude Code home shows that file, with `?` and `helper not running` once it is a minute old.
+A screen that shows `macmon` all day may log in as another macOS user, who can't read your agents' files. `macmon agents` runs as you and every 2 seconds writes what the panels show to `/Users/Shared/macmon/agents.json`, which every user can read: counts, tokens, plans and limits, no session names or directories, and the temperature of a [USB thermometer](#usb-thermometer). A `macmon` whose user has no Codex or Claude Code home shows that file, with `?` and `helper not running` once it is a minute old. One that can't open the thermometer shows its temperature from the file, unless the file is a minute old.
 
 ```sh
 macmon agents              # run in the foreground
@@ -267,7 +267,7 @@ On a Mac without a battery, system power (`sys_power`) comes from the power supp
 
 ### USB thermometer
 
-macmon reads a PCsensor TEMPer1 USB thermometer (USB ID `0c45:7401`) as `usb_temp`: the air temperature where it hangs, in Celsius. One plugged in later is found within 10 seconds. macOS opens it only for the user logged in at the Mac: run over SSH as another user, macmon reads `null`. Other TEMPer models answer in other formats and aren't read.
+macmon reads a PCsensor TEMPer1 USB thermometer (USB ID `0c45:7401`) as `usb_temp`: the air temperature where it hangs, in Celsius. One plugged in later is found within 10 seconds. macOS opens it only for the user logged in at the Mac: run over SSH as another user, macmon reads `null`, and the TUI shows what [`macmon agents`](#agents-of-another-user) shares. Other TEMPer models answer in other formats and aren't read.
 
 ### Output format
 

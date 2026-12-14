@@ -20,7 +20,7 @@ use super::widgets::{Gauge, Graph};
 use crate::config::{RatioMode, TUI_MAX_MS, ViewType};
 
 /// Bytes in a GiB, the unit of the RAM box title.
-const GIB: f64 = (1u64 << 30) as f64;
+pub(super) const GIB: f64 = (1u64 << 30) as f64;
 /// Between the key hints on a bottom border.
 const SEPARATOR: &str = " | ";
 /// Fewest cells worth a text on the left of a bottom border; with less room it is left out.
@@ -30,14 +30,14 @@ const POWER_FLOOR_MW: u64 = 2000;
 /// The same for the total power box: the whole Mac draws a few watts even at rest.
 pub(super) const TOTAL_FLOOR_MW: u64 = 5000;
 
-/// CPU and GPU temperature (°C) where the load gradient turns yellow; red 10 °C above.
-pub(super) const CHIP_WARM: f32 = 70.0;
+/// CPU and GPU temperature (°C) where the load gradient turns yellow, and red.
+pub(super) const CHIP_HEAT: (f32, f32) = (70.0, 80.0);
 /// The same for the SSD, whose NAND is usually rated to 70 °C.
-pub(super) const SSD_WARM: f32 = 60.0;
+pub(super) const SSD_HEAT: (f32, f32) = (60.0, 70.0);
 
-/// Temperature position on the load gradient: yellow from `warm` °C, red from 10 °C above.
-pub(super) fn temp_ratio(celsius: f32, warm: f32) -> f64 {
-  let step = (theme::RED_FROM - theme::YELLOW_FROM) / 10.0;
+/// Temperature position on the load gradient: yellow from `warm` °C, red from `hot`.
+pub(super) fn temp_ratio(celsius: f32, (warm, hot): (f32, f32)) -> f64 {
+  let step = (theme::RED_FROM - theme::YELLOW_FROM) / f64::from(hot - warm);
   theme::YELLOW_FROM + f64::from(celsius - warm) * step
 }
 
@@ -377,9 +377,15 @@ impl App {
     let fans = self.fans.label();
     for &(kind, r) in &plan.boxes {
       let metric = self.metric_box(kind);
-      let inner = draw_box(f, r, fit_titles(r.width, metric.titles));
+      let mut inner = draw_box(f, r, fit_titles(r.width, metric.titles));
+      // with the numbers panel, RAM usage, swap and the pressure in digits too
+      if kind == Metric::Ram && plan.numbers.is_some() {
+        inner = self.render_ram_tiles(f.buffer_mut(), inner);
+      }
       let graph = Graph::new(metric.data).three_levels(self.three_level_bars);
       match metric.scale {
+        // the RAM digits took every row
+        _ if inner.is_empty() => {}
         Scale::Load { load, color, .. } if self.cfg.view_type == ViewType::Gauge => {
           f.render_widget(Gauge::new(load, color), inner)
         }
@@ -527,7 +533,7 @@ impl App {
       let titles = Titles::new(left);
       match temp {
         Some(temp) => {
-          titles.right(Span::styled(format!("{temp:.0}°C"), gradient(temp_ratio(temp, CHIP_WARM))))
+          titles.right(Span::styled(format!("{temp:.0}°C"), gradient(temp_ratio(temp, CHIP_HEAT))))
         }
         None => titles,
       }

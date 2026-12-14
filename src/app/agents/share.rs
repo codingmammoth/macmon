@@ -1,7 +1,8 @@
 //! The agent panels of another user: `macmon agents` runs as the user whose agents they are,
 //! reads them every few seconds and Claude's plan usage every few minutes, and writes them to a
 //! file any user can read. A macmon without agent homes of its own, such as that of a wall screen
-//! signed in as another user, shows that file. Session names and directories stay out of it.
+//! signed in as another user, shows that file. Session names and directories stay out of it. The
+//! file also carries the reading of a USB thermometer, which only the user at the Mac can open.
 
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
@@ -10,6 +11,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime};
 use std::{env, fs, thread};
 
+use macmon::sources::UsbThermometer;
 use serde::{Deserialize, Serialize};
 
 use super::{Limit, Report, readers, unix_secs, usage};
@@ -31,18 +33,22 @@ struct Shared {
   /// Unix seconds of the write.
   at: i64,
   reports: Vec<Report>,
+  /// Air temperature of a USB thermometer in Celsius, without one left out.
+  #[serde(skip_serializing_if = "Option::is_none")]
+  usb_temp: Option<f32>,
 }
 
 type Usage = Arc<Mutex<Option<(Vec<Limit>, i64)>>>;
 
 /// Writes the reports of this user's agents to `out` every few seconds, or once, with Claude's
-/// usage from `claude`.
+/// usage from `claude` and the temperature of a USB thermometer.
 pub(crate) fn run(claude: &str, out: &Path, once: bool) -> Result<(), String> {
   let (mut codex, mut claude_home) = readers();
   if codex.is_none() && claude_home.is_none() {
     return Err("no Codex or Claude Code home found".into());
   }
   let usage = Usage::default();
+  let mut thermometer = UsbThermometer::new();
   if claude_home.is_some() {
     check_usage(claude.to_string(), Arc::clone(&usage), once);
   }
@@ -60,7 +66,7 @@ pub(crate) fn run(claude: &str, out: &Path, once: bool) -> Result<(), String> {
     for agent in reports.iter_mut().flat_map(|report| report.agents.iter_mut()) {
       (agent.name, agent.cwd) = Default::default();
     }
-    write(out, &Shared { at: now, reports })?;
+    write(out, &Shared { at: now, reports, usb_temp: thermometer.read() })?;
     if once {
       return Ok(());
     }
@@ -131,6 +137,13 @@ pub(crate) fn claude_limits(path: &Path, now: i64) -> Option<(Vec<Limit>, i64)> 
   drop_old_usage(&mut report, now);
   let fresh = now - shared.at <= STALE_SECS && !report.limits.is_empty();
   fresh.then_some((report.limits, report.limits_at?))
+}
+
+/// The USB thermometer's reading in the shared file, for a macmon whose user can't open the
+/// thermometer: None when the helper stopped writing.
+pub(crate) fn usb_temp(path: &Path, now: i64) -> Option<f32> {
+  let shared: Shared = serde_json::from_slice(&fs::read(path).ok()?).ok()?;
+  shared.usb_temp.filter(|_| now - shared.at <= STALE_SECS)
 }
 
 /// Claude usage from checks that stopped working is left out.
@@ -234,7 +247,7 @@ fn uninstall_quietly(home: &str) -> bool {
 mod tests {
   use std::path::Path;
 
-  use super::{SHARED_FILE, Shared, claude_limits, plist_text, read, write};
+  use super::{SHARED_FILE, Shared, claude_limits, plist_text, read, usb_temp, write};
   use crate::agents::{Agent, Limit, Report, Tokens};
 
   #[test]
@@ -252,15 +265,22 @@ mod tests {
       ..Report::default()
     };
     let codex = Report { tool: "Codex", limits_at: Some(1), ..Report::default() };
-    write(&path, &Shared { at: 10_000, reports: vec![codex.clone(), claude.clone()] }).unwrap();
+    let shared =
+      Shared { at: 10_000, reports: vec![codex.clone(), claude.clone()], usb_temp: None };
+    write(&path, &shared).unwrap();
+    assert!(!std::fs::read_to_string(&path).unwrap().contains("usb_temp"));
+    assert_eq!(usb_temp(&path, 10_030), None);
+    write(&path, &Shared { usb_temp: Some(31.25), ..shared }).unwrap();
 
     assert_eq!(read(&path, 10_030), [codex.clone(), claude.clone()]);
     assert_eq!(claude_limits(&path, 10_030), Some((vec![limit], 9_500)));
+    assert_eq!(usb_temp(&path, 10_030), Some(31.25));
     // the helper stopped a minute ago: stale, and Claude's usage is older than 15 minutes
     let reports = read(&path, 10_500);
     assert!(reports.iter().all(|report| report.stale));
     assert!(reports[1].limits.is_empty() && reports[0].limits_at == Some(1));
     assert_eq!(claude_limits(&path, 10_500), None);
+    assert_eq!(usb_temp(&path, 10_500), None);
 
     // no file: both tools, stale
     std::fs::remove_dir_all(&dir).unwrap();
