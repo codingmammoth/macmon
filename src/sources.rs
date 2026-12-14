@@ -28,8 +28,8 @@ use core_foundation::array::{
   CFArrayRef, CFMutableArrayRef, kCFTypeArrayCallBacks,
 };
 use core_foundation::base::{
-  CFAllocatorRef, CFGetTypeID, CFRange, CFRelease, CFType, CFTypeRef, TCFType, kCFAllocatorDefault,
-  kCFAllocatorNull,
+  CFAllocatorRef, CFGetTypeID, CFRange, CFRelease, CFRetain, CFType, CFTypeRef, TCFType,
+  kCFAllocatorDefault, kCFAllocatorNull,
 };
 use core_foundation::boolean::CFBoolean;
 use core_foundation::data::{CFDataGetBytes, CFDataGetLength, CFDataGetTypeID, CFDataRef};
@@ -42,6 +42,10 @@ use core_foundation::dictionary::{
 use core_foundation::number::{
   CFNumber, CFNumberCreate, CFNumberGetValue, CFNumberRef, kCFNumberSInt32Type, kCFNumberSInt64Type,
 };
+use core_foundation::runloop::{
+  CFRunLoopGetCurrent, CFRunLoopRef, CFRunLoopRunInMode, kCFRunLoopDefaultMode,
+};
+use core_foundation::set::{CFSetGetCount, CFSetGetValues, CFSetRef};
 use core_foundation::string::{
   CFString, CFStringCreateWithBytesNoCopy, CFStringGetCString, CFStringRef, kCFStringEncodingUTF8,
 };
@@ -1616,6 +1620,185 @@ impl Drop for IOHIDSensors {
   }
 }
 
+// MARK: USB Thermometer
+
+type IOHIDManagerRef = *mut c_void;
+type IOHIDDeviceRef = *mut c_void;
+type IOHIDReportCallback = extern "C" fn(*mut c_void, i32, *mut c_void, u32, u32, *mut u8, isize);
+
+/// `kIOHIDReportTypeOutput`.
+const HID_OUTPUT_REPORT: u32 = 1;
+/// PCsensor TEMPer1 (`0c45:7401`), its vendor interface, which answers without root.
+const TEMPER_MATCH: [(&str, i32); 3] =
+  [("VendorID", 0x0c45), ("ProductID", 0x7401), ("PrimaryUsagePage", 0xff00)];
+/// Its command for a reading. The answer starts with `0x80` and holds °C × 256 in bytes 2-3.
+const TEMPER_READ: [u8; 8] = [0x01, 0x80, 0x33, 0x01, 0, 0, 0, 0];
+/// Longest wait for its answer.
+const TEMPER_WAIT: Duration = Duration::from_millis(500);
+/// Without a thermometer, how often to look for one plugged in.
+const TEMPER_LOOK: Duration = Duration::from_secs(10);
+
+#[link(name = "IOKit", kind = "framework")]
+#[rustfmt::skip]
+unsafe extern "C" {
+  fn IOHIDManagerCreate(allocator: CFAllocatorRef, options: u32) -> IOHIDManagerRef;
+  fn IOHIDManagerSetDeviceMatching(manager: IOHIDManagerRef, matching: CFDictionaryRef);
+  fn IOHIDManagerCopyDevices(manager: IOHIDManagerRef) -> CFSetRef;
+  fn IOHIDDeviceOpen(device: IOHIDDeviceRef, options: u32) -> i32;
+  fn IOHIDDeviceClose(device: IOHIDDeviceRef, options: u32) -> i32;
+  fn IOHIDDeviceSetReport(device: IOHIDDeviceRef, kind: u32, id: isize, report: *const u8, len: isize) -> i32;
+  fn IOHIDDeviceRegisterInputReportCallback(
+    device: IOHIDDeviceRef, report: *mut u8, len: isize, callback: IOHIDReportCallback, context: *mut c_void,
+  );
+  fn IOHIDDeviceScheduleWithRunLoop(device: IOHIDDeviceRef, run_loop: CFRunLoopRef, mode: CFStringRef);
+  fn IOHIDDeviceUnscheduleFromRunLoop(device: IOHIDDeviceRef, run_loop: CFRunLoopRef, mode: CFStringRef);
+}
+
+/// Stores the temperature of a TEMPer answer in the `Option<f32>` at `context`.
+extern "C" fn temper_answer(
+  context: *mut c_void,
+  result: i32,
+  _sender: *mut c_void,
+  _kind: u32,
+  _id: u32,
+  report: *mut u8,
+  len: isize,
+) {
+  if result != 0 || context.is_null() || report.is_null() || len < 4 {
+    return;
+  }
+  let bytes = unsafe { std::slice::from_raw_parts(report, len as usize) };
+  if bytes[0] == 0x80 {
+    let celsius = f32::from(i16::from_be_bytes([bytes[2], bytes[3]])) / 256.0;
+    unsafe { *(context as *mut Option<f32>) = Some(celsius) };
+  }
+}
+
+/// Air temperature from a USB thermometer, a PCsensor TEMPer1, through IOHID without root. It is
+/// looked for again every `TEMPER_LOOK` while missing, so it can be plugged in later. macOS opens
+/// it only for the user at the Mac (or root), not for one signed in over SSH.
+pub struct UsbThermometer {
+  manager: IOHIDManagerRef,
+  matching: CFDictionaryRef,
+  /// The opened thermometer, its answers going to `answer`.
+  device: Option<IOHIDDeviceRef>,
+  looked_at: Option<std::time::Instant>,
+  report: Box<[u8; 8]>,
+  answer: Box<Option<f32>>,
+}
+
+impl UsbThermometer {
+  /// A reader that finds the thermometer on its first `read`.
+  pub fn new() -> Self {
+    let keys: Vec<CFStringRef> = TEMPER_MATCH.iter().map(|(key, _)| cfstr(key)).collect();
+    let nums: Vec<CFNumberRef> = TEMPER_MATCH.iter().map(|&(_, num)| cfnum(num)).collect();
+    let matching = unsafe {
+      let dict = CFDictionaryCreate(
+        kCFAllocatorDefault,
+        keys.as_ptr() as _,
+        nums.as_ptr() as _,
+        keys.len() as _,
+        &kCFTypeDictionaryKeyCallBacks,
+        &kCFTypeDictionaryValueCallBacks,
+      );
+      keys.iter().for_each(|&x| CFRelease(x as _));
+      nums.iter().for_each(|&x| CFRelease(x as _));
+      dict
+    };
+    let manager = unsafe { IOHIDManagerCreate(kCFAllocatorDefault, 0) };
+    let (report, answer) = (Box::new([0; 8]), Box::new(None));
+    UsbThermometer { manager, matching, device: None, looked_at: None, report, answer }
+  }
+
+  /// The temperature in °C, or None without a thermometer or an answer in `TEMPER_WAIT`.
+  pub fn read(&mut self) -> Option<f32> {
+    let device = self.device.or_else(|| self.open())?;
+    *self.answer = None;
+    let sent = unsafe {
+      let run_loop = CFRunLoopGetCurrent();
+      IOHIDDeviceScheduleWithRunLoop(device, run_loop, kCFRunLoopDefaultMode);
+      let sent = IOHIDDeviceSetReport(device, HID_OUTPUT_REPORT, 0, TEMPER_READ.as_ptr(), 8);
+      let end = std::time::Instant::now() + TEMPER_WAIT;
+      while sent == 0 && self.answer.is_none() && std::time::Instant::now() < end {
+        CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.05, 1);
+      }
+      IOHIDDeviceUnscheduleFromRunLoop(device, run_loop, kCFRunLoopDefaultMode);
+      sent
+    };
+    // unplugged or silent, so it doesn't hold up every sample: look for it again in a while
+    if sent != 0 || self.answer.is_none() {
+      self.close();
+    }
+    *self.answer
+  }
+
+  /// Opens the first thermometer, when it is time to look for one.
+  fn open(&mut self) -> Option<IOHIDDeviceRef> {
+    let now = std::time::Instant::now();
+    if self.manager.is_null() || self.looked_at.is_some_and(|at| now - at < TEMPER_LOOK) {
+      return None;
+    }
+    self.looked_at = Some(now);
+    let device = unsafe {
+      IOHIDManagerSetDeviceMatching(self.manager, self.matching);
+      let devices = IOHIDManagerCopyDevices(self.manager);
+      if devices.is_null() {
+        return None;
+      }
+      let mut values = vec![null(); CFSetGetCount(devices) as usize];
+      CFSetGetValues(devices, values.as_mut_ptr());
+      let device = values.first().map(|&x| CFRetain(x) as IOHIDDeviceRef);
+      CFRelease(devices as _);
+      device?
+    };
+    let context = &mut *self.answer as *mut Option<f32> as *mut c_void;
+    unsafe {
+      if IOHIDDeviceOpen(device, 0) != 0 {
+        CFRelease(device as _);
+        return None;
+      }
+      IOHIDDeviceRegisterInputReportCallback(
+        device,
+        self.report.as_mut_ptr(),
+        8,
+        temper_answer,
+        context,
+      );
+    }
+    self.device = Some(device);
+    Some(device)
+  }
+
+  /// Closes the thermometer, to look for one again in `TEMPER_LOOK`.
+  fn close(&mut self) {
+    self.looked_at = Some(std::time::Instant::now());
+    if let Some(device) = self.device.take() {
+      unsafe {
+        IOHIDDeviceClose(device, 0);
+        CFRelease(device as _);
+      }
+    }
+  }
+}
+
+impl Default for UsbThermometer {
+  fn default() -> Self {
+    Self::new()
+  }
+}
+
+impl Drop for UsbThermometer {
+  fn drop(&mut self) {
+    self.close();
+    unsafe {
+      CFRelease(self.matching as _);
+      if !self.manager.is_null() {
+        CFRelease(self.manager as _);
+      }
+    }
+  }
+}
+
 // MARK: SMC Bindings
 
 #[link(name = "IOKit", kind = "framework")]
@@ -1875,6 +2058,20 @@ impl Drop for SMC {
 #[cfg(test)]
 mod tests {
   use super::*;
+
+  #[test]
+  fn a_temper_answer_holds_256ths_of_a_degree() {
+    let read = |mut report: [u8; 8]| {
+      let mut answer: Option<f32> = None;
+      let context = &mut answer as *mut Option<f32> as *mut c_void;
+      temper_answer(context, 0, null_mut(), 0, 0, report.as_mut_ptr(), 8);
+      answer
+    };
+    assert_eq!(read([0x80, 0x02, 0x1f, 0x40, 0xb8, 0x35, 0x26, 0x31]), Some(31.25));
+    assert_eq!(read([0x80, 0x02, 0xfe, 0x80, 0, 0, 0, 0]), Some(-1.5));
+    // not an answer to the reading
+    assert_eq!(read([0x01, 0x02, 0x1f, 0x40, 0, 0, 0, 0]), None);
+  }
 
   #[test]
   fn battery_needs_percent_charging_and_plugged_state() {
