@@ -1,3 +1,5 @@
+Done: 2026-12-30, PR #20
+
 # Scheduled Claude review window
 
 ## Behavior and decisions
@@ -16,4 +18,12 @@ Prometheus, library API, config, dependency or scheduler change is included.
 - [x] Walk through an on-time review, changed head, applicable earlier findings,
   and a missing or late review.
 - [x] Run the existing required checks and record their result.
-- [ ] Publish the issue-linked PR, then complete and retain this plan.
+- [x] Publish the issue-linked PR, then complete and retain this plan.
+
+## Result
+
+The fork's agent guidance links to the scheduled-Claude review notes. The notes
+preserve the existing maintainer review and checks, add the two-hour per-head
+window and exact scheduled-review marker, and explain missing or late results.
+The documentation walkthrough, `make check`, `make test` and whitespace checks
+passed. Product code, configuration, interfaces and scheduled tasks are unchanged.
