@@ -28,3 +28,10 @@ The person is whoever the agent works with, a contributor or the maintainer: the
 - Commits and PR titles are one line in the history's style (`feat: …`, `fix: …`, `docs: …`), no body. The PR body says what changed, its compatibility (JSON, Prometheus, library API, config), the checks run, and what was and wasn't tested by hand.
 - Multi-step work follows a plan in `docs/plans/yyyymmdd-<name>.md`, agreed with the person: behavior, decisions and a checklist, with only its boxes ticked during the work. The PR that finishes it adds `Done: yyyy-mm-dd, PR #N` as the first line and a short `## Result` and moves it to `docs/plans/completed/`; never delete a plan.
 - Docs are only `readme.md`, the rustdoc, the roadmap, plans and notes in `docs/`. `changelog.md` changes only in a `release: vX.Y.Z` PR, which also removes the shipped items from the roadmap.
+
+## Coding Mammoth PR review
+
+Give the scheduled Claude reviewer up to two hours on each reviewable PR head,
+while continuing existing validation and any configured Codex review. Review
+Claude's findings before handoff; report a missing review at the deadline to
+Jelle for the merge decision. Follow [the review notes](docs/agent-pr-review-loop.md).
